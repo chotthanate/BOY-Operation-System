@@ -526,8 +526,7 @@
     if (isPieceEstimatedFruit(item)) return inputControl({ ...item, key, inputMode: "quantity" }, line.quantity, "receive");
     if (!needsActualWeight(item)) return inputControl({ ...item, key, inputMode: isFrozenFruit(item) ? "quantity" : item.inputMode }, line.quantity, "receive");
     const weight = finiteNumber(line.actual_weight_kg);
-    const quantityControl = isWeightQuantity(item) ? "" : `<label class="receive-measurement"><span>จำนวนที่รับ (${escapeHtml(item.unit || "หน่วย")})</span><input data-qty-target="receive" data-key="${key}" inputmode="decimal" type="number" min="0" step="0.01" value="${number(line.quantity) || ""}" aria-label="จำนวนที่รับ"></label>`;
-    return `<div class="receive-measurements">${quantityControl}<label class="receive-measurement"><span>น้ำหนักจริง (กก.)</span><input data-actual-weight-key="${key}" inputmode="decimal" type="text" value="${weight === null ? "" : weight}" aria-label="น้ำหนักจริงกิโลกรัม"></label></div>`;
+    return `<div class="receive-measurements"><label class="receive-measurement"><span>น้ำหนักจริง (กก.)</span><input data-actual-weight-key="${key}" inputmode="decimal" type="text" value="${weight === null ? "" : weight}" aria-label="น้ำหนักจริงกิโลกรัม"></label></div>`;
   }
   function sharedStockOptions(item, line) {
     const id = item.itemId || item.item_id || line.item_id;
@@ -545,7 +544,7 @@
       ? line.brand_allocations : [{ item_id: "", quantity: number(line.quantity) || 1 }];
     return `<div class="brand-allocations" data-brand-picker="${escapeHtml(key)}"><strong>ยี่ห้อที่ได้รับ</strong>${allocations.map((allocation, index) =>
       `<div class="brand-allocation-row"><select data-brand-choice="${escapeHtml(key)}" data-brand-index="${index}" aria-label="เลือกยี่ห้อที่รับ"><option value="">เลือกยี่ห้อ</option>${variants.map((variant) =>
-        `<option value="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}" ${allocation.item_id === variant.id ? "selected" : ""}>${escapeHtml(isFrozenFruit(item) ? variant.name.match(/\b(Savepak|aro|Supersave)\b/i)?.[0] || variant.name : variant.name)}</option>`).join("")}</select><input data-brand-quantity="${escapeHtml(key)}" data-brand-index="${index}" type="number" inputmode="numeric" min="1" step="1" value="${number(allocation.quantity)}" aria-label="จำนวน${escapeHtml(item.unit || "หน่วย")}"><button data-brand-remove="${escapeHtml(key)}" data-brand-index="${index}" type="button" aria-label="ลบยี่ห้อ">×</button></div>`).join("")}<button class="brand-add" data-brand-add="${escapeHtml(key)}" type="button">+ อีกยี่ห้อ</button></div>`;
+        `<option value="${escapeHtml(variant.id)}" title="${escapeHtml(variant.name)}" ${allocation.item_id === variant.id ? "selected" : ""}>${escapeHtml(isFrozenFruit(item) ? variant.brand || variant.name.match(/\b(Savepak|aro|Supersave|A\s+Choice)\b/i)?.[0] || variant.name : variant.name)}</option>`).join("")}</select><input data-brand-quantity="${escapeHtml(key)}" data-brand-index="${index}" type="number" inputmode="numeric" min="1" step="1" value="${number(allocation.quantity)}" aria-label="จำนวน${escapeHtml(item.unit || "หน่วย")}"><button data-brand-remove="${escapeHtml(key)}" data-brand-index="${index}" type="button" aria-label="ลบยี่ห้อ">×</button></div>`).join("")}<button class="brand-add" data-brand-add="${escapeHtml(key)}" type="button">+ อีกยี่ห้อ</button></div>`;
   }
 
   function renderDateDisplays() {
@@ -696,7 +695,7 @@
         line.actual_weight_kg = actualWeight;
         line.handling_type = receiveHandlingType(item);
         line.costing_basis = receiveCostingBasis(item, line.handling_type);
-        if (isWeightQuantity(item)) line.quantity = actualWeight;
+        line.quantity = actualWeight;
         saveDraft();
       };
     });
@@ -820,16 +819,18 @@
   function linesFor(type) {
     if (type === "close_order") return state.menu.filter((item) => number(state.order[item.key]) > 0).map((item) => ({ ...lineFromMenu(item, state.order[item.key], "quantity"), received: true }));
     const source = type === "receive" ? state.receive : state.returns;
-    return Object.entries(source).filter(([, line]) => number(line.quantity) > 0 && (type !== "receive" || line.checked)).map(([key, line]) => {
+    return Object.entries(source).filter(([key, line]) => type === "receive" ? line.checked && (needsActualWeight(findMenu(key, line)) || number(line.quantity) > 0) : number(line.quantity) > 0).map(([key, line]) => {
       const item = findMenu(key, line); const handlingType = type === "receive"
         ? receiveHandlingType(item) : line.handling_type || receiveHandlingType(item);
       const originalId = line.item_id || item.itemId || item.item_id || null;
       const stockPool = state.sharedStockTargets.get(originalId);
+      const actualWeightOnly=type==="receive"&&needsActualWeight(item);
       return {
         ...line, line_key: type === "receive" ? (line.receipt_key ||= newReceiptKey()) : key, item_id: stockPool?.id || originalId,
         master_item_id: stockPool?.code || line.master_item_id || item.masterItemId || null,
-        unit_name: type === "receive" ? (needsActualWeight(item) && isWeightQuantity(item) ? "กก." : item.unit) : line.unit_name,
-        input_mode: type === "receive" ? (isPieceEstimatedFruit(item) || isFrozenFruit(item) ? "quantity" : item.inputMode) : line.input_mode,
+        quantity: actualWeightOnly ? number(line.actual_weight_kg) : line.quantity,
+        unit_name: actualWeightOnly ? "กก." : type === "receive" ? item.unit : line.unit_name,
+        input_mode: actualWeightOnly ? "weight" : type === "receive" ? (isPieceEstimatedFruit(item) || isFrozenFruit(item) ? "quantity" : item.inputMode) : line.input_mode,
         actual_weight_kg: type === "receive" && !needsActualWeight(item) ? null : line.actual_weight_kg,
         handling_type: handlingType, costing_basis: receiveCostingBasis(item, handlingType),
         measurement_basis: type === "receive" ? isPieceEstimatedFruit(item) ? "estimated_raw"
@@ -1026,7 +1027,7 @@
     if ((!force && state.masterItems.length) || !state.session) return;
     const [catalogResult, normalizedResult] = await Promise.all([
       workflowApi.rpc("get_master_catalog", { target_sheet_name: "M_สินค้า" }),
-      state.client.schema("boy_central").from("items").select("id,code,name,stock_target_item_id,active").eq("active", true).limit(1000)
+      state.client.schema("boy_central").from("items").select("id,code,name,brand,stock_target_item_id,active").eq("active", true).limit(1000)
     ]);
     if (catalogResult.error) throw catalogResult.error;
     if (normalizedResult.error) throw normalizedResult.error;
@@ -1042,7 +1043,7 @@
     (normalizedResult.data || []).filter((row) => row.stock_target_item_id).forEach((row) => {
       state.sharedStockTargets.set(row.id, {id:row.stock_target_item_id, code:normalizedById.get(row.stock_target_item_id)?.code});
       const options = state.sharedStockVariants.get(row.stock_target_item_id) || [];
-      options.push({ id: row.id, name: row.name, code: row.code });
+      options.push({ id: row.id, name: row.name, code: row.code, brand: row.brand });
       state.sharedStockVariants.set(row.stock_target_item_id, options);
     });
   }
