@@ -19,25 +19,35 @@ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
    await page.evaluate(()=>{
     const {state,lineFromMenu}=qa;
     const frozen={key:'frozen',name:'มัลเบอร์รี่',displayName:'มัลเบอร์รี่',unit:'ถุง',category:'❄️ ผลไม้แช่แข็ง',inputMode:'quantity',itemId:'pool'};
-    const fruit={key:'fruit',name:'สับปะรดสกัด',displayName:'สับปะรดสกัด',unit:'กล่อง',category:'🍉 ผลไม้ (ใส่กล่อง)',inputMode:'quantity'};
+    const fruit={key:'fruit',name:'สับปะรดสกัด',displayName:'สับปะรดสกัด',unit:'กล่อง',category:'🍉 ผลไม้ (ใส่กล่อง)',inputMode:'quantity',masterItemId:'FRUIT'};
     const piece={key:'piece',name:'แตงโม',displayName:'แตงโม',unit:'ลูก',category:'🍉 ผลไม้',inputMode:'quantity'};
     state.menu=[frozen,fruit,piece];state.sharedStockVariants.set('pool',[{id:'choice',name:'มัลเบอร์รี แช่แข็ง A Choice 1 กก.',brand:'A Choice'}]);
     state.receive=Object.fromEntries(state.menu.map(item=>[item.key,{...lineFromMenu(item,2),checked:true}]));
-    document.querySelector('[data-tab-panel="receive"]')?.classList.remove('hidden');
-    document.querySelector('#receiveList').closest('section')?.classList.remove('hidden');
+    document.querySelectorAll('.workflow-panel').forEach(panel=>panel.classList.toggle('active',panel.id==='panel-receive'));
     qa.renderReceive();
    });
    const measure=page.locator('[data-swipe-key="fruit"]');
    assert.equal(await measure.locator('[data-actual-weight-key]').count(),1);
    assert.equal(await measure.locator('[data-qty-target="receive"]').count(),0);
+   assert.equal(await measure.locator('[data-brand-choice]').count(),0);
+   await page.evaluate(()=>{
+    qa.state.normalizedItemsByCode.set('FRUIT','weight-pool');
+    qa.state.sharedStockVariants.set('weight-pool',[{id:'first-brand',name:'สับปะรดสกัด',brand:'ยี่ห้อแรก'}]);
+    qa.renderReceive();
+   });
+   assert.deepEqual(await measure.locator('select option').allTextContents(),['เลือกยี่ห้อ','ยี่ห้อแรก · สับปะรดสกัด']);
+   assert.equal(await measure.locator('[data-brand-quantity],[data-brand-add]').count(),0);
+   await measure.locator('select').selectOption('first-brand');
    await measure.locator('[data-actual-weight-key]').evaluate(el=>{el.value='1.75';el.dispatchEvent(new Event('input',{bubbles:true}));});
    assert.deepEqual(await page.evaluate(()=>qa.linesFor('receive').map(l=>[l.item_name,l.quantity,l.input_mode,l.actual_weight_kg,l.unit_name])),
     [['มัลเบอร์รี่',2,'quantity',null,'ถุง'],['สับปะรดสกัด',1.75,'weight',1.75,'กก.'],['แตงโม',2,'quantity',null,'ลูก']]);
+   assert.deepEqual(await page.evaluate(()=>qa.linesFor('receive').find(l=>l.item_id==='weight-pool')?.brand_allocations),
+    [{item_id:'first-brand',quantity:1.75}]);
    assert.equal(await page.locator('[data-swipe-key="piece"] input[data-qty-target]').count(),1);
    assert.deepEqual(await page.locator('[data-swipe-key="frozen"] select option').allTextContents(),['เลือกยี่ห้อ','A Choice']);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);await page.close();
   }
  }finally{await browser.close();}
- console.log('Both BigC branches at 390px: weight only, piece count, payload and A Choice selection verified');
+ console.log('Both BigC branches at 390px: first brand by master code, one weight field, piece count and A Choice verified');
 })().catch(e=>{console.error(e);process.exitCode=1;});
