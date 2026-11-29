@@ -33,6 +33,7 @@
     client: null, session: null, branch: null, context: null, contexts: {}, menu: [], selectedSettingsKeys: new Set(), selectingSettings: false, deletingSettings: false,
     order: {}, receive: {}, returns: {}, receiveHistory: [], receiveRounds: [], receiveExpanded: new Set(), receiveTopRoundId: "", orderHistory: [], activeTab: "close", pickerTarget: "receive", sortMode: "categories", sortCategory: "", settingsSection: "", editingKey: "",
     cloudTimer: 0, cloudDraftPromise: null, saving: false, started: false, authContext: null, access: null, sortSnapshot: null, mappingDirty: false, editingMasterCodes: [], settingsConflict: "",
+    loadingPage: false, menuRefreshInFlight: false, lastMenuRefresh: 0,
     fruitCostItems: [], fruitCostRules: [], fruitWeights: [], fruitYieldRows: [], masterItems: [], normalizedItemsByCode: new Map(), normalizedRowsByCode: new Map(), masterItemsByCode: new Map(), sharedStockVariants: new Map(), sharedStockTargets: new Map()
   };
 
@@ -316,8 +317,44 @@
     }
   }
 
+  function applyPublishedMenu(settings, fallback = []) {
+    if (Number(settings?.version) > 0 && Array.isArray(settings.menu_config)) {
+      state.menu = applyStaffSort(settingsMenu(settings, []));
+      // This cache is for offline use only; never replace an unsent settings draft.
+      if (!readStoredJson(SETTINGS_PENDING_KEY)) {
+        try { cacheSettings(settings); } catch (_) { /* The online menu is still usable. */ }
+      }
+    } else {
+      state.menu = applyStaffSort(settingsMenu(settings, fallback));
+    }
+  }
+
+  async function refreshPublishedStaffMenu() {
+    if (DEMO_MODE || !state.session || !state.access || !isStaffView() || !state.branch?.id
+      || document.visibilityState !== "visible" || !navigator.onLine || state.loadingPage || state.saving
+      || state.menuRefreshInFlight || Date.now() - state.lastMenuRefresh < 3000
+      || $(".modal:not(.hidden)")) return;
+    state.menuRefreshInFlight = true;
+    state.lastMenuRefresh = Date.now();
+    const branchId = state.branch.id;
+    try {
+      const { data, error } = await state.client.schema("boy_central").from("bigc_workflow_settings")
+        .select("menu_config,default_return_keys,version").eq("branch_id", branchId)
+        .gt("version", Number(state.context?.settings?.version || 0)).maybeSingle();
+      if (error || !data || branchId !== state.branch?.id || state.loadingPage || state.saving
+        || $(".modal:not(.hidden)") || Number(data.version) <= Number(state.context?.settings?.version || 0)) return;
+      state.context.settings = data;
+      Object.values(state.contexts).forEach((context) => { if (context) context.settings = data; });
+      applyPublishedMenu(data);
+      // Refresh the product cards only; never reload or rewrite the live carts.
+      renderOrder();
+    } catch (_) { /* Full refresh remains available if the background read fails. */ }
+    finally { state.menuRefreshInFlight = false; }
+  }
+
   async function loadPage() {
     if (DEMO_MODE) { loadDemoPage(); return true; }
+    state.loadingPage = true;
     state.receiveHistory = null; state.receiveRounds = null; state.orderHistory = null;
     loading("กำลังโหลดข้อมูล"); notice("");
     try {
@@ -329,24 +366,23 @@
         const { data, error } = await request; if (error) throw error; return [date, data || {}];
       })));
       state.contexts = { order: resolved[dates.order], receive: resolved[dates.receive], returns: resolved[dates.returns] };
-      const [historyResult, roundsResult, orderHistoryResult] = await Promise.all([
-        workflowApi.rpc("get_bigc_v2_receive_history", { target_date: dates.receive }),
-        workflowApi.rpc("get_bigc_v2_receive_order_rounds", { target_date: dates.receive }),
-        workflowApi.rpc("get_bigc_v2_order_history", { max_rows: 30 })
-      ]);
-      state.receiveHistory = historyResult.error ? null : historyResult.data || [];
-      if (roundsResult.error) throw roundsResult.error;
-      state.receiveRounds = roundsResult.data || [];
-      state.orderHistory = orderHistoryResult.error ? null : orderHistoryResult.data || [];
       state.context = state.activeTab === "receive" ? state.contexts.receive : state.activeTab === "return" ? state.contexts.returns : state.contexts.order;
       state.branch = state.context.branch;
       await loadAccess();
-      await loadMasterItems(true);
       const localSettings = readStoredJson(SETTINGS_PENDING_KEY) || readStoredJson(SETTINGS_CACHE_KEY);
-      const cloudHasMenu = Array.isArray(state.context.settings?.menu_config) && state.context.settings.menu_config.length > 0;
+      const cloudHasMenu = Number(state.context.settings?.version) > 0 || state.context.settings?.menu_config?.length > 0;
       const localHasMenu = Array.isArray(localSettings?.menu_config) && localSettings.menu_config.length > 0;
-      const legacyMenu = cloudHasMenu || localHasMenu ? [] : await loadLegacyMenu();
-      state.menu = applyStaffSort(settingsMenu(state.context.settings, settingsMenu(localSettings, legacyMenu)));
+      applyPublishedMenu(state.context.settings, cloudHasMenu ? [] : settingsMenu(localSettings, localHasMenu ? [] : await loadLegacyMenu()));
+      const optional = (load) => Promise.resolve().then(load).catch(error => ({ error }));
+      const [historyResult, roundsResult, orderHistoryResult, catalogResult] = await Promise.all([
+        optional(() => workflowApi.rpc("get_bigc_v2_receive_history", { target_date: dates.receive })),
+        optional(() => workflowApi.rpc("get_bigc_v2_receive_order_rounds", { target_date: dates.receive })),
+        optional(() => workflowApi.rpc("get_bigc_v2_order_history", { max_rows: 30 })),
+        optional(async () => { await loadMasterItems(true); return {}; })
+      ]);
+      state.receiveHistory = historyResult.error ? null : historyResult.data || [];
+      state.receiveRounds = roundsResult.error ? null : roundsResult.data || [];
+      state.orderHistory = orderHistoryResult.error ? null : orderHistoryResult.data || [];
       const localDraft = readLocalDraft();
       const orderCloud = state.contexts.order.draft || {};
       const receiveCloud = state.contexts.receive.draft || {};
@@ -364,21 +400,23 @@
         ...(state.contexts.receive.workflows || []).filter((row) => row.workflow_type === "receive"),
         ...(state.contexts.returns.workflows || []).filter((row) => row.workflow_type === "return")
       ]);
-      seedReceiveFromRounds(state.receiveRounds,
+      if (!roundsResult.error) seedReceiveFromRounds(state.receiveRounds,
         (state.contexts.receive.workflows || []).filter((row) => row.workflow_type === "receive"));
       seedDefaultReturns();
       renderAll();
       applyAccessMode();
       const pending = (state.context.pending_sheet_sync || []).length;
       const settingsPending = Boolean(readStoredJson(SETTINGS_PENDING_KEY));
-      setSync(state.settingsConflict ? "การตั้งค่าต้องตรวจสอบ" : settingsPending ? "การตั้งค่ารอส่ง" : pending ? `รอส่งชีต ${pending}` : "ข้อมูลพร้อม", state.settingsConflict ? "error" : settingsPending || pending ? "pending" : "ok");
+      const partial = Boolean(roundsResult.error || catalogResult.error);
+      setSync(state.settingsConflict ? "การตั้งค่าต้องตรวจสอบ" : settingsPending ? "การตั้งค่ารอส่ง" : partial ? "ข้อมูลบางส่วนโหลดไม่สำเร็จ" : pending ? `รอส่งชีต ${pending}` : "ข้อมูลพร้อม", state.settingsConflict ? "error" : settingsPending || pending || partial ? "pending" : "ok");
+      if (partial) notice("เมนูสั่งของอัปเดตแล้ว แต่ข้อมูลประกอบการรับของโหลดไม่ครบ กดอัปเดตข้อมูลอีกครั้งก่อนรับของ", true);
       return true;
     } catch (error) {
       const draft = readLocalDraft(); hydrateDraft(draft);
       if (!state.menu.length) state.menu = settingsMenu(readStoredJson(SETTINGS_PENDING_KEY) || readStoredJson(SETTINGS_CACHE_KEY), await loadLegacyMenu());
       renderAll(); setSync("ใช้งานในเครื่อง", "error"); notice(`โหลดฐานข้อมูลกลางไม่สำเร็จ: ${error.message}`, true);
       return false;
-    } finally { loading("", false); }
+    } finally { state.loadingPage = false; loading("", false); }
   }
 
   function hydrateDraft(draft) {
@@ -1360,8 +1398,11 @@
     const key = keyFor(name, unit); if (state.menu.some((item) => item.displayName === (unit ? `${name} (${unit})` : name))) { $("#addItemError").textContent = "มีรายการนี้แล้ว"; return; }
     const item = { key: globalThis.crypto?.randomUUID?.() || key, displayName: unit ? `${name} (${unit})` : name, name, category, unit, inputMode: "quantity", active: true, defaultReturn: false, sortOrder: state.menu.length };
     state.menu.push(item);
-    if (!await persistSettings("เพิ่มรายการแล้ว")) { state.menu = state.menu.filter((row) => row !== item); $("#addItemError").textContent = "บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง"; return; }
+    const status = await persistSettings("เพิ่มรายการแล้ว");
+    if (!status) { state.menu = state.menu.filter((row) => row !== item); $("#addItemError").textContent = "บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง"; return; }
     $("#addItemModal").classList.add("hidden"); renderSettings();
+    showActionToast(status === "synced" ? "เพิ่มรายการแล้ว พนักงานเห็นเมื่ออัปเดตเมนู" : "เก็บในเครื่องแล้ว พนักงานยังไม่เห็นรายการนี้",
+      status === "synced" ? "ok" : "warning");
   }
   async function openEditItem(key, focusMapping = false) {
     if (!canEditProducts()) return;
@@ -1756,8 +1797,12 @@
       if (button.dataset.closeModal === "sortModal" && state.sortSnapshot) { state.menu = state.sortSnapshot; state.sortSnapshot = null; renderAll(); }
     }; });
     $$('[data-clear]').forEach((button) => { button.onclick = () => { if (confirm("ล้างรายการสั่งของทั้งหมด?")) clearOrder(); }; });
-    window.addEventListener("online", async () => { await flushPendingSettings(); saveCloudDraft(); });
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveCloudDraft(); });
+    window.addEventListener("online", async () => { await flushPendingSettings(); saveCloudDraft(); refreshPublishedStaffMenu(); });
+    window.addEventListener("focus", refreshPublishedStaffMenu);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") saveCloudDraft();
+      else refreshPublishedStaffMenu();
+    });
   }
 
   async function start(authContext) {
