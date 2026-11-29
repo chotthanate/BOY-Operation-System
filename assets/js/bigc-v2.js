@@ -618,7 +618,7 @@
     return groups;
   }
   function inputControl(item, value, target) {
-    if (!target.startsWith("order") && item.inputMode === "weight") return `<div class="weight-control"><input data-qty-target="${target}" data-key="${item.key}" inputmode="decimal" type="text" value="${number(value) || ""}" placeholder="${escapeHtml(item.unit || "น้ำหนัก")}"></div>`;
+    if (!target.startsWith("order") && item.inputMode === "weight") return `<div class="weight-control"><input data-qty-target="${target}" data-key="${escapeHtml(item.key)}" inputmode="decimal" type="text" value="${number(value) || ""}" placeholder="${escapeHtml(item.unit || "น้ำหนัก")}" aria-label="น้ำหนัก"></div>`;
     return `<div class="qty-control"><button data-step="-1" data-qty-target="${target}" data-key="${item.key}" type="button" aria-label="ลดจำนวน">−</button><input data-qty-target="${target}" data-key="${item.key}" inputmode="numeric" type="number" min="0" step="1" value="${number(value)}" aria-label="จำนวน"><button data-step="1" data-qty-target="${target}" data-key="${item.key}" type="button" aria-label="เพิ่มจำนวน">+</button></div>`;
   }
   function renderOrder() {
@@ -755,7 +755,9 @@
     const entries = Object.entries(state.returns);
     $("#returnList").innerHTML = entries.length ? entries.map(([key, line]) => {
       const item = findMenu(key, line);
-      return `<div class="item-row" data-swipe-key="${key}" data-swipe-target="returns"><button class="swipe-delete" data-remove-target="returns" data-key="${key}" type="button">ลบ</button><div class="item-row-inner"><div class="item-copy"><strong>${escapeHtml(item.displayName)}</strong><small>${escapeHtml(item.unit || "จำนวน")}</small></div>${inputControl(item, line.quantity, "returns")}</div></div>`;
+      const isWeighed = item.inputMode === "weight";
+      const unit = isWeighed && needsActualWeight(item) && !item.stockAtBigc ? "กก." : item.unit;
+      return `<div class="item-row" data-swipe-key="${key}" data-swipe-target="returns"><button class="swipe-delete" data-remove-target="returns" data-key="${key}" type="button">ลบ</button><div class="item-row-inner"><div class="item-copy"><strong>${escapeHtml(item.displayName)}</strong><small>${escapeHtml(unit || (isWeighed ? "น้ำหนัก" : "จำนวน"))}</small></div>${inputControl({ ...item, unit }, line.quantity, "returns")}</div></div>`;
     }).join("") : `<div class="empty-state">ยังไม่มีรายการคืน<br>กด “+ เพิ่ม” เพื่อเลือกรายการ</div>`;
     bindQuantityEvents(); bindRowEvents();
   }
@@ -812,12 +814,19 @@
   function updateQuantity(target, key, value) {
     if (target === "order-summary") target = "order";
     if (target === "order") state.order[key] = number(value);
-    else { const object = targetObject(target); const item = findMenu(key, object[key] || {}); object[key] = { ...(object[key] || lineFromMenu(item)), quantity: number(value) }; }
+    else {
+      const object = targetObject(target);
+      const item = findMenu(key, object[key] || {});
+      const quantity = number(value);
+      const weight = target === "returns" && item.inputMode === "weight" && needsActualWeight(item) && !item.stockAtBigc;
+      object[key] = { ...(object[key] || lineFromMenu(item)), quantity,
+        ...(weight ? { input_mode: "weight", unit_name: "กก.", actual_weight_kg: quantity } : {}) };
+    }
     saveDraft(); renderRevenue(); updateCartBar();
   }
-  function syncQuantityViews(target, key, value) {
+  function syncQuantityViews(target, key, value, source = null) {
     const normalizedTarget = target === "order-summary" ? "order" : target;
-    $$('input[data-qty-target]').filter((input) => (input.dataset.qtyTarget === "order-summary" ? "order" : input.dataset.qtyTarget) === normalizedTarget && input.dataset.key === key).forEach((input) => { input.value = number(value); });
+    $$('input[data-qty-target]').filter((input) => input !== source && (input.dataset.qtyTarget === "order-summary" ? "order" : input.dataset.qtyTarget) === normalizedTarget && input.dataset.key === key).forEach((input) => { input.value = number(value); });
     if (normalizedTarget !== "order") return;
     $$('[data-order-key]').filter((card) => card.dataset.orderKey === key).forEach((card) => card.classList.toggle("selected", number(value) > 0));
     $("#orderCount").textContent = `${Object.values(state.order).filter((quantity) => number(quantity) > 0).length} รายการ`;
@@ -826,7 +835,14 @@
     $$('input[data-qty-target]').forEach((input) => {
       input.onclick = (event) => event.stopPropagation();
       input.onpointerdown = (event) => event.stopPropagation();
-      input.oninput = () => { updateQuantity(input.dataset.qtyTarget, input.dataset.key, input.value); syncQuantityViews(input.dataset.qtyTarget, input.dataset.key, input.value); };
+      const decimal = input.inputMode === "decimal";
+      input.oninput = () => {
+        const value = decimal ? input.value.trim().replace(",", ".") : input.value;
+        updateQuantity(input.dataset.qtyTarget, input.dataset.key, value);
+        // Keep intermediate input such as "1." or ".0" intact until editing ends.
+        syncQuantityViews(input.dataset.qtyTarget, input.dataset.key, value, decimal ? input : null);
+      };
+      input.onblur = decimal ? () => { input.value = targetObject(input.dataset.qtyTarget)[input.dataset.key]?.quantity || ""; } : null;
     });
     $$('[data-step]').forEach((button) => {
       button.onclick = (event) => {

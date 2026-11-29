@@ -15,7 +15,7 @@ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
    await page.goto(`https://fixture.local/bigc-v2.html?branch=${branch}`);
    await page.evaluate(()=>{document.querySelector('#boyAuthPendingStyle')?.remove();document.querySelector('#boyAuthFallback')?.remove();});
    await page.addScriptTag({content:read('assets/js/bigc-master-mapping.js')});
-   await page.addScriptTag({content:read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, `window.qa={state,renderReceive,linesFor,lineFromMenu};saveDraft=()=>{};})();`)});
+   await page.addScriptTag({content:read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, `window.qa={state,renderReceive,renderReturns,linesFor,lineFromMenu};saveDraft=()=>{};})();`)});
    await page.evaluate(()=>{
     const {state,lineFromMenu}=qa;
     const frozen={key:'frozen',name:'มัลเบอร์รี่',displayName:'มัลเบอร์รี่',unit:'ถุง',category:'❄️ ผลไม้แช่แข็ง',inputMode:'quantity',itemId:'pool'};
@@ -46,8 +46,30 @@ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
    assert.equal(await page.locator('[data-swipe-key="piece"] input[data-qty-target]').count(),1);
    assert.deepEqual(await page.locator('[data-swipe-key="frozen"] select option').allTextContents(),['เลือกยี่ห้อ','A Choice']);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await page.evaluate(()=>{
+    const item={key:'coconut-box',name:'มะพร้าว',displayName:'มะพร้าว (กล่อง)',unit:'กล่อง',category:'🍉 ผลไม้ (ใส่กล่อง)',inputMode:'weight',handlingType:'prepared',itemId:'coconut'};
+    qa.state.menu.push(item);
+    qa.state.returns[item.key]=qa.lineFromMenu(item);
+    qa.state.returns.piece=qa.lineFromMenu(qa.state.menu.find(row=>row.key==='piece'),2);
+    document.querySelectorAll('.workflow-panel').forEach(panel=>panel.classList.toggle('active',panel.id==='panel-return'));
+    qa.renderReturns();
+   });
+   const weight=page.locator('input[data-qty-target="returns"][data-key="coconut-box"]');
+   assert.equal(await weight.getAttribute('inputmode'),'decimal');
+   await weight.pressSequentially('1.');
+   assert.equal(await weight.inputValue(),'1.');
+   await weight.pressSequentially('75');
+   assert.equal(await weight.inputValue(),'1.75');
+   await weight.blur();
+   assert.deepEqual(await page.evaluate(()=>qa.linesFor('return').map(line=>[line.line_key,line.quantity,line.unit_name,line.actual_weight_kg])),
+    [['coconut-box',1.75,'กก.',1.75],['piece',2,'ลูก',undefined]]);
+   await weight.fill('');
+   await weight.pressSequentially('.05');
+   assert.equal(await weight.inputValue(),'.05');
+   await weight.blur();
+   assert.equal(await weight.inputValue(),'0.05');
    assert.deepEqual(errors,[]);await page.close();
   }
  }finally{await browser.close();}
- console.log('Both BigC branches at 390px: first brand by master code, one weight field, piece count and A Choice verified');
+ console.log('Both BigC branches at 390px: received weights and brands; decimal return typing, kg payload and piece count verified');
 })().catch(e=>{console.error(e);process.exitCode=1;});
