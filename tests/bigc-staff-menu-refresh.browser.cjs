@@ -17,7 +17,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       await page.goto(`https://fixture.local/bigc-v2.html?view=staff&branch=${branch}`);
       await page.evaluate(() => { document.querySelector('#boyAuthPendingStyle')?.remove(); document.querySelector('#boyAuthFallback')?.remove(); });
       await page.addScriptTag({ content: read('assets/js/bigc-master-mapping.js') });
-      await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu};})();') });
+      await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu,renderOrderSummary,renderReceive,applyAccessMode,lineFromMenu,linesFor};})();') });
       await page.evaluate(async (code) => {
         const { state } = qa;
         const item = (key, name) => ({ key, name, displayName: name, category: 'อื่นๆ', unit: 'ชิ้น', active: true });
@@ -59,10 +59,39 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       });
       assert.equal(await page.locator('[data-order-key="newer"]').count(), 1);
       assert.deepEqual(await page.evaluate(() => [qa.state.order, qa.state.receive]), [{ old: 4 }, { kept: {checked: true, receipt_key:'kept'} }]);
+      await page.evaluate(() => {
+        const { state, lineFromMenu } = qa;
+        state.menu.forEach((item, index) => { item.category = index === 1 ? 'หมวด ข' : 'หมวด ก'; });
+        state.order = { first: 3, newer: 2, old: 4 };
+        state.receiveRounds = [{id:'round1',business_date:'2026-12-01'},{id:'round2',business_date:'2026-12-01'}];
+        state.receive = {};
+        for (const item of [...state.menu].reverse()) {
+          const key = 'receipt-'+item.key;
+          state.receive[key] = {...lineFromMenu(item, state.order[item.key]), source_round_id:'round1', receipt_key:key, checked:true};
+        }
+        state.receive.r2 = {...lineFromMenu(state.menu[1],1),source_round_id:'round2',receipt_key:'r2'};
+        qa.renderOrderSummary();
+        qa.renderReceive();
+        document.querySelector('#orderSummaryModal').classList.remove('hidden');
+      });
+      const titles = (selector) => page.locator(selector+' > .workflow-category > h3').allTextContents();
+      assert.deepEqual(await titles('#orderSummaryList'), ['หมวด ก','หมวด ข']);
+      assert.deepEqual(await page.locator('#orderSummaryList .summary-row strong').allTextContents(), ['สินค้าเดิม','สินค้าเพิ่มล่าสุด','เพิ่มจากแอดมิน']);
+      assert.deepEqual(await titles('[data-receive-round="round1"] .receive-order-lines'), ['หมวด ก','หมวด ข']);
+      assert.deepEqual(await titles('[data-receive-round="round2"] .receive-order-lines'), ['หมวด ข']);
+      assert.equal(await page.evaluate(() => qa.linesFor('receive').filter(l => l.receipt_key.startsWith('receipt-')).length),3);
+      await page.evaluate(() => {
+        document.querySelector('#orderSummaryModal').classList.add('hidden');
+        document.querySelectorAll('.workflow-panel').forEach(panel=>panel.classList.toggle('active',panel.id==='panel-return'));
+      });
+      assert.equal(await page.locator('#cashAmount').isVisible(), branch.includes('CENTRAL'));
+      await page.evaluate(() => { qa.state.access = {canManage:true}; qa.applyAccessMode(); });
+      assert.equal(await page.locator('#cashAmount').isVisible(),true);
+      assert.equal(await page.locator('#transferAmount').isVisible(),true);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       assert.deepEqual(errors, []);
       await page.close();
     }
   } finally { await browser.close(); }
-  console.log('Both staff branches at 390px: fresh menu despite optional failures, background refresh preserves drafts');
+  console.log('Both BigC branches at 390px: staff menu sync, per-round category order, full-mode revenue');
 })().catch(error => { console.error(error); process.exitCode = 1; });

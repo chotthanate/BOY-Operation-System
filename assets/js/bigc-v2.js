@@ -186,6 +186,7 @@
     catch (_) { return null; }
   }
   function isStaffView() { return state.access ? !state.access.canManage : REQUESTED_VIEW === "staff"; }
+  function hasReturnRevenue() { return !SOUTH_BRANCH || (!DEMO_MODE && Boolean(state.access?.canManage)); }
   function canEditProducts() { return !DEMO_MODE && Boolean(state.access && (state.access.canManage || state.session)); }
   function staffLink() {
     const url = new URL("bigc-v2.html", location.href);
@@ -229,6 +230,8 @@
     $("#settingsButton").hidden = false;
     $("#staffSortButton").hidden = !staff;
     $("#branchModeLabel").textContent = staff ? "เวอร์ชันพนักงาน" : "BOY Operation · เวอร์ชันเต็ม";
+    $(".revenue-card").hidden = !hasReturnRevenue();
+    $("#submitReturn").textContent = hasReturnRevenue() ? "บันทึกสรุปยอดและคืนของ" : "บันทึกคืนของ";
     $("#openStaffLink").href = staffLink();
     $$(".home-link").forEach(link => { link.hidden = staff; });
     const brand = $(".branch-brand");
@@ -412,6 +415,14 @@
       if (partial) notice("เมนูสั่งของอัปเดตแล้ว แต่ข้อมูลประกอบการรับของโหลดไม่ครบ กดอัปเดตข้อมูลอีกครั้งก่อนรับของ", true);
       return true;
     } catch (error) {
+      if (/branch access denied/i.test(error.message || "")) {
+        state.menu = [];
+        $("#orderList").innerHTML = '<div class="empty-state">บัญชีนี้ยังไม่มีสิทธิ์เปิดเมนูสาขานี้</div>';
+        $("#orderCategoryNav").replaceChildren();
+        setSync("ไม่มีสิทธิ์สาขา", "error");
+        notice("ตรวจชื่อสาขาด้านบน หรือใช้บัญชีที่มีสิทธิ์ของสาขานี้", true);
+        return false;
+      }
       const draft = readLocalDraft(); hydrateDraft(draft);
       if (!state.menu.length) state.menu = settingsMenu(readStoredJson(SETTINGS_PENDING_KEY) || readStoredJson(SETTINGS_CACHE_KEY), await loadLegacyMenu());
       renderAll(); setSync("ใช้งานในเครื่อง", "error"); notice(`โหลดฐานข้อมูลกลางไม่สำเร็จ: ${error.message}`, true);
@@ -617,6 +628,26 @@
     });
     return groups;
   }
+  function groupWorkflowRows(rows, getItem, useSavedCategory = false) {
+    const categories = new Map([...groupedMenu().keys()].map((category, index) => [category, index]));
+    const rank = new Map(state.menu.map((item, index) => [item.key, index]));
+    const sorted = rows.map((row, index) => {
+      const item = getItem(row);
+      const line = Array.isArray(row) ? row[1] : row;
+      return { row, index, category: (useSavedCategory && line.category_name) || item.category || "อื่นๆ",
+        rank: rank.get(item.key) ?? state.menu.length + (Number(line.sort_order) || 0) };
+    }).sort((a,b) => (categories.get(a.category) ?? categories.size) - (categories.get(b.category) ?? categories.size)
+      || a.rank - b.rank || a.index - b.index);
+    const groups = new Map();
+    sorted.forEach(({ row, category }) => {
+      if (!groups.has(category)) groups.set(category, []);
+      groups.get(category).push(row);
+    });
+    return groups;
+  }
+  function renderWorkflowGroups(groups, renderRow) {
+    return [...groups].map(([category, rows]) => `<section class="workflow-category"><h3 class="category-label">${escapeHtml(category)}</h3>${rows.map(renderRow).join("")}</section>`).join("");
+  }
   function inputControl(item, value, target) {
     if (!target.startsWith("order") && item.inputMode === "weight") return `<div class="weight-control"><input data-qty-target="${target}" data-key="${escapeHtml(item.key)}" inputmode="decimal" type="text" value="${number(value) || ""}" placeholder="${escapeHtml(item.unit || "น้ำหนัก")}" aria-label="น้ำหนัก"></div>`;
     return `<div class="qty-control"><button data-step="-1" data-qty-target="${target}" data-key="${item.key}" type="button" aria-label="ลดจำนวน">−</button><input data-qty-target="${target}" data-key="${item.key}" inputmode="numeric" type="number" min="0" step="1" value="${number(value)}" aria-label="จำนวน"><button data-step="1" data-qty-target="${target}" data-key="${item.key}" type="button" aria-label="เพิ่มจำนวน">+</button></div>`;
@@ -646,14 +677,15 @@
     const ordered = (state.receiveRounds || []).map((round) => ({ round,
       rows: entries.filter(([, line]) => line.source_round_id === round.id) })).filter(({ rows }) => rows.length);
     const manual = entries.filter(([, line]) => !line.source_round_id || !roundIds.has(line.source_round_id));
+    const renderGroups = (rows) => renderWorkflowGroups(groupWorkflowRows(rows, ([key, line]) => findMenu(key, line), true), renderRow);
     if (state.receiveRounds?.length) $("#receiveSourceLabel").textContent = ordered.length
       ? `${ordered.length} ใบสั่งของ` : manual.length ? "รายการเพิ่มเอง" : "รับรายการครบแล้ว · เพิ่มรายการระหว่างวันได้";
     const cards = ordered.map(({ round, rows }, index) => {
       const time = round.submitted_at ? new Date(round.submitted_at).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" }) : "";
       const title = `สั่ง ${formatThaiDate(round.business_date)}${time ? ` · ${time} น.` : ""}`;
-      return `<details class="receive-order-card" data-receive-round="${escapeHtml(round.id)}" ${state.receiveExpanded.has(round.id) || (!state.receiveTopRoundId && index === 0) ? "open" : ""}><summary><strong>${escapeHtml(title)}</strong><span>${rows.length} รายการ</span></summary><div class="receive-order-lines">${rows.map(renderRow).join("")}</div></details>`;
+      return `<details class="receive-order-card" data-receive-round="${escapeHtml(round.id)}" ${state.receiveExpanded.has(round.id) || (!state.receiveTopRoundId && index === 0) ? "open" : ""}><summary><strong>${escapeHtml(title)}</strong><span>${rows.length} รายการ</span></summary><div class="receive-order-lines">${renderGroups(rows)}</div></details>`;
     });
-    if (manual.length) cards.push(`<section class="receive-manual-card"><h3>รายการเพิ่มเอง</h3><div class="receive-order-lines">${manual.map(renderRow).join("")}</div></section>`);
+    if (manual.length) cards.push(`<section class="receive-manual-card"><h3>รายการเพิ่มเอง</h3><div class="receive-order-lines">${renderGroups(manual)}</div></section>`);
     $("#receiveList").innerHTML = cards.length ? cards.join("") : `<div class="empty-state">ไม่มีรายการรอรับ<br>กด “+ เพิ่ม” เมื่อมีของเข้าระหว่างวัน</div>`;
     $("#receiveProgress").textContent = `${checked} / ${entries.length} รายการ`;
     $("#receiveProgressBar").style.width = `${entries.length ? checked / entries.length * 100 : 0}%`;
@@ -769,7 +801,9 @@
   }
   function renderOrderSummary() {
     const selected = state.menu.filter((item) => number(state.order[item.key]) > 0);
-    $("#orderSummaryList").innerHTML = selected.length ? selected.map((item) => `<div class="summary-row"><span><strong>${escapeHtml(item.displayName)}</strong><small>${escapeHtml(item.category)}</small></span>${inputControl(item, state.order[item.key], "order-summary")}</div>`).join("") : `<div class="empty-state">ยังไม่มีรายการในตะกร้า</div>`;
+    $("#orderSummaryList").innerHTML = selected.length ? renderWorkflowGroups(groupWorkflowRows(selected, item => item), (item) =>
+      `<div class="summary-row"><span><strong>${escapeHtml(item.displayName)}</strong></span>${inputControl(item, state.order[item.key], "order-summary")}</div>`)
+      : `<div class="empty-state">ยังไม่มีรายการในตะกร้า</div>`;
     bindQuantityEvents();
   }
   function openOrderSummary() { renderOrderSummary(); $("#orderSummaryModal").classList.remove("hidden"); }
@@ -790,16 +824,9 @@
     return planned < nextMorning ? planned : nextMorning;
   }
   async function copyOrderText(lines, businessDate) {
-    const groups = new Map();
-    [...lines].filter((line) => number(line.quantity) > 0)
-      .sort((a, b) => number(a.sort_order) - number(b.sort_order))
-      .forEach((line) => {
-        const category = line.category_name || "อื่นๆ";
-        if (!groups.has(category)) groups.set(category, []);
-        groups.get(category).push(`- ${line.item_name} x ${number(line.quantity)}`);
-      });
+    const groups = groupWorkflowRows(lines.filter((line) => number(line.quantity) > 0), line => findMenu(line.line_key, line), true);
     let text = `รายการสั่งของ BigC (${formatThaiDate(businessDate)})`;
-    groups.forEach((rows, category) => { text += `\n\n${category}\n${rows.join("\n")}`; });
+    groups.forEach((rows, category) => { text += `\n\n${category}\n${rows.map(line => `- ${line.item_name} x ${number(line.quantity)}`).join("\n")}`; });
     try {
       if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
       await navigator.clipboard.writeText(text);
@@ -945,9 +972,10 @@
     const payload = {
       workflow_type: type, business_date: type === "close_order" ? $("#orderDate").value : type === "receive" ? $("#receiveDate").value : $("#returnDate").value,
       source_workflow_id: type === "receive" ? state.contexts.receive?.previous_order?.id || null : null,
-      cash_amount: type === "return" && !SOUTH_BRANCH ? number($("#cashAmount").value) : 0,
-      transfer_amount: type === "return" && !SOUTH_BRANCH ? number($("#transferAmount").value) : 0,
-      thai_chuay_thai_amount: type === "return" && !SOUTH_BRANCH ? number($("#thaiAmount").value) : 0,
+      cash_amount: type === "return" && hasReturnRevenue() ? number($("#cashAmount").value) : 0,
+      transfer_amount: type === "return" && hasReturnRevenue() ? number($("#transferAmount").value) : 0,
+      thai_chuay_thai_amount: type === "return" && hasReturnRevenue() ? number($("#thaiAmount").value) : 0,
+      ...(SOUTH_BRANCH && type === "return" && hasReturnRevenue() ? { write_return_revenue: true } : {}),
       lines
     };
     if (type === "close_order") payload.submission_id = submissionIdFor(payload.business_date, lines);
@@ -1616,6 +1644,7 @@
     $$(".workflow-tabs button").forEach((row) => row.classList.toggle("active", row.dataset.tab === tab));
     $$(".workflow-panel").forEach((panel) => panel.classList.toggle("active", panel.id === `panel-${tab}`));
     updateCartBar();
+    if (tab === "close") refreshPublishedStaffMenu();
   }
   function initializePersonalSettings() {
     let size = "small";
