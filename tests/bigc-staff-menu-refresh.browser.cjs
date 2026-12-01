@@ -15,9 +15,21 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
         return route.fulfill({ contentType: 'text/html; charset=utf-8', body: read('bigc-v2.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '') });
       });
       await page.goto(`https://fixture.local/bigc-v2.html?view=staff&branch=${branch}`);
+      const branchHead = [...read('bigc-v2.html').matchAll(/<script>([\s\S]*?)<\/script>/g)].find(match=>match[1].includes("dataset.bigcBranch"));
+      await page.addScriptTag({content:branchHead[1]});
+      if (branch.includes('SOUTH')) {
+        assert.equal(await page.title(),'BigC พัทยาใต้');
+        assert.equal(await page.locator('meta[name="apple-mobile-web-app-title"]').getAttribute('content'),'BigC พัทยาใต้');
+        assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'),'bigc-south-order.webmanifest');
+        const manifest=JSON.parse(read('bigc-south-order.webmanifest'));
+        assert.equal(new URL(manifest.start_url,'https://fixture.local/').searchParams.get('branch'),branch);
+      }
       await page.evaluate(() => { document.querySelector('#boyAuthPendingStyle')?.remove(); document.querySelector('#boyAuthFallback')?.remove(); });
       await page.addScriptTag({ content: read('assets/js/bigc-master-mapping.js') });
-      await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu,refreshActiveReceive,openPicker,renderOrderSummary,renderReceive,applyAccessMode,lineFromMenu,linesFor};saveDraft=()=>{};})();') });
+      await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu,refreshActiveReceive,staffLink,openPicker,renderOrderSummary,renderReceive,applyAccessMode,lineFromMenu,linesFor};saveDraft=()=>{};})();') });
+      const copied = new URL(await page.evaluate(()=>qa.staffLink()));
+      assert.equal(copied.searchParams.get('view'),'staff');
+      assert.equal(copied.searchParams.get('branch'),branch.includes('SOUTH')?branch:null);
       await page.evaluate(async (code) => {
         const { state } = qa;
         const item = (key, name) => ({ key, name, displayName: name, category: 'อื่นๆ', unit: 'ชิ้น', active: true });
@@ -86,8 +98,9 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       });
       assert.equal(await page.locator('#cashAmount').isVisible(), branch.includes('CENTRAL'));
       await page.evaluate(() => { qa.state.access = {canManage:true}; qa.applyAccessMode(); });
-      assert.equal(await page.locator('#cashAmount').isVisible(),true);
-      assert.equal(await page.locator('#transferAmount').isVisible(),true);
+      assert.equal(await page.locator('#cashAmount').isVisible(),branch.includes('CENTRAL'));
+      assert.equal(await page.locator('#transferAmount').isVisible(),branch.includes('CENTRAL'));
+      assert.equal(await page.locator('#thaiAmount').isVisible(),branch.includes('CENTRAL'));
       await page.evaluate(async () => {
         const {state,lineFromMenu} = qa;
         state.activeTab = 'receive';

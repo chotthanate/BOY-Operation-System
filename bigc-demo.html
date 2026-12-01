@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#e5ab00">
   <title>BigC · โหมดทดลอง</title>
   <link rel="stylesheet" href="assets/css/store-chrome.css">
-  <link rel="stylesheet" href="assets/css/bigc-v2.css?v=20261201-workflow">
+  <link rel="stylesheet" href="assets/css/bigc-v2.css?v=20261201-order-catalog">
   <style>
     .receive-measurements{display:grid;gap:6px;justify-items:end}.receive-measurement{display:grid;grid-template-columns:auto 94px;align-items:center;gap:6px}.receive-measurement span{font-size:10px;font-weight:800;color:var(--muted)}.receive-measurement input{width:94px;height:40px;border:1px solid #eadfae;border-radius:10px;padding:0 9px;text-align:right;font-weight:800}.receive-kind{display:inline-block;margin-right:5px;padding:2px 6px;border-radius:999px;background:#f1f3ef;color:var(--green);font-size:9px;font-weight:900}.cost-status{margin-top:4px!important;color:var(--accent-strong)!important}.cost-status.pending{color:var(--muted)!important}.edit-item-fields select{width:100%;min-height:46px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}@media(max-width:600px){.receive-row-inner{grid-template-columns:minmax(0,1fr) auto;align-items:start}.receive-measurement{grid-template-columns:1fr}.receive-measurement span{text-align:right}.receive-measurement input{width:90px}}
   </style>
@@ -33,7 +33,7 @@
     <nav class="workflow-tabs" aria-label="งานประจำวัน">
       <button class="active" data-tab="close" type="button"><span>1</span>สั่งของ</button>
       <button data-tab="receive" type="button"><span>2</span>รับของ</button>
-      <button data-tab="return" type="button"><span>3</span>สรุปยอด/คืนของ</button>
+      <button data-tab="return" type="button"><span>3</span><b class="workflow-tab-label">สรุปยอด/คืนของ</b></button>
     </nav>
 
     <section id="panel-close" class="workflow-panel active">
@@ -174,6 +174,10 @@
         <label>ชื่อรายการ<input id="newItemName" type="text" autocomplete="off"></label>
         <label>ประเภท<select id="newItemCategory"></select></label>
         <label>หน่วย<input id="newItemUnit" type="text" autocomplete="off"></label>
+        <label>รูปแบบรับของ<select id="newItemHandling"><option value="standard">ทั่วไป · นับจำนวน</option><option value="prepared">ผลไม้ปอก · ชั่งน้ำหนัก</option></select></label>
+        <label>ค้นหาสินค้ากลาง<input id="newItemMasterSearch" type="search" autocomplete="off" placeholder="ชื่อหรือรหัสสินค้า"></label>
+        <label>ผูกสินค้ากลาง<select id="newItemMaster"><option value="">ยังไม่ผูก (รับได้ ไม่อัปเดตสต็อกกลาง)</option></select></label>
+        <label id="newItemYieldField" hidden>ผลไม้ดิบสำหรับคำนวณ Usable Weight<select id="newItemYieldRaw"></select></label>
       </div>
       <p id="addItemError" class="modal-error"></p>
       <button id="addMenuItem" class="primary-action" type="button">เพิ่มรายการ</button>
@@ -244,6 +248,6 @@
   <script src="assets/js/bigc-master-mapping.js?v=20261028-2"></script>
   <script src="assets/js/bigc-demo-catalog.js?v=20261124-brands1"></script>
   <script src="assets/js/bigc-demo-store.js?v=20261122-demo3"></script>
-  <script src="assets/js/bigc-v2.js?v=20261201-receive-queue"></script>
+  <script src="assets/js/bigc-v2.js?v=20261201-order-catalog"></script>
 </body>
 </html>

@@ -177,6 +177,7 @@
       inputMode: item.inputMode === "weight" ? "weight" : "quantity",
       active: item.active !== false, defaultReturn: defaultKeys.has(item.key), sortOrder: Number(item.sortOrder ?? index),
       handlingType: item.handlingType || item.handling_type || "", costingBasis: item.costingBasis || item.costing_basis || "",
+      yieldRawCode: item.yieldRawCode || "",
       itemId: item.itemId || item.item_id || null,
       stockAtBigc: item.stockAtBigc === true, deductTawanaStock: item.deductTawanaStock === true
     }, masterItemCodes(item), item.masterItemId || item.master_item_id || "")).sort((left, right) => left.sortOrder - right.sortOrder);
@@ -187,7 +188,7 @@
     catch (_) { return null; }
   }
   function isStaffView() { return state.access ? !state.access.canManage : REQUESTED_VIEW === "staff"; }
-  function hasReturnRevenue() { return !SOUTH_BRANCH || (!DEMO_MODE && Boolean(state.access?.canManage)); }
+  function hasReturnRevenue() { return !SOUTH_BRANCH; }
   function canEditProducts() { return !DEMO_MODE && Boolean(state.access && (state.access.canManage || state.session)); }
   function staffLink() {
     const url = new URL("bigc-v2.html", location.href);
@@ -259,6 +260,7 @@
       key: item.key || "", displayName: item.displayName || item.item_name || "", name: item.name || item.item_name || "",
       category: item.category || "อื่นๆ", unit: item.unit || "", inputMode: item.inputMode === "weight" ? "weight" : "quantity",
       handlingType: item.handlingType || item.handling_type || "", costingBasis: item.costingBasis || item.costing_basis || "",
+      yieldRawCode: item.yieldRawCode || "",
       itemId: item.itemId || item.item_id || null, masterItemId: item.masterItemId || item.master_item_id || null,
       masterItemIds: masterItemCodes(item),
       stockAtBigc: item.stockAtBigc === true, deductTawanaStock: item.deductTawanaStock === true,
@@ -277,7 +279,8 @@
     }
   }
   async function uploadSettingsPayload(payload) {
-    const cleanPayload = { menu_config: payload.menu_config || [], default_return_keys: payload.default_return_keys || [] };
+    const cleanPayload = { menu_config: payload.menu_config || [], default_return_keys: payload.default_return_keys || [],
+      expected_version: Number(payload.expected_version ?? state.context?.settings?.version ?? 0) };
     const { error } = await workflowApi.rpc("save_bigc_v2_settings", { payload: cleanPayload });
     if (error) throw error;
     const { data, error: verifyError } = await workflowApi.rpc("get_bigc_v2_context", { target_date: activeDate() || today() });
@@ -307,7 +310,7 @@
         if (!quiet) { setSync("การตั้งค่าต้องตรวจสอบ", "error"); notice(state.settingsConflict, true); }
         return false;
       }
-      await uploadSettingsPayload(pending);
+      await uploadSettingsPayload({ ...pending, expected_version: current?.settings?.version });
       state.settingsConflict = "";
       if (!quiet) { setSync("ส่งการตั้งค่าแล้ว", "ok"); notice("ส่งการตั้งค่าที่ค้างไว้เรียบร้อย"); }
       return true;
@@ -348,7 +351,7 @@
           workflowApi.rpc("get_bigc_v2_context", { target_date: date }),
           workflowApi.rpc("get_bigc_v2_receive_order_rounds", { target_date: date })
         ]);
-        if (context.error || rounds.error) throw context.error || rounds.error;
+        if (context.error) throw context.error;
         if (state.receiveRefresh !== request || state.loadingPage || state.saving
           || state.activeTab !== "receive" || $("#receiveDate").value !== date
           || context.data?.branch?.id !== state.branch.id) return false;
@@ -359,6 +362,11 @@
         state.contexts.receive = context.data;
         state.context = state.contexts.receive;
         applyPublishedMenu(context.data.settings, state.menu);
+        if (rounds.error) {
+          renderOrder();
+          if (!$("#pickerModal").classList.contains("hidden") && state.pickerTarget === "receive") renderPicker();
+          throw rounds.error;
+        }
         state.receiveRounds = rounds.data || [];
         seedReceiveFromRounds(state.receiveRounds, (context.data.workflows || []).filter(row => row.workflow_type === "receive"));
         state.lastReceiveRefresh = Date.now();
@@ -578,6 +586,7 @@
   function isFrozenFruit(item) { return /ผลไม้แช่แข็ง/.test(item.category || ""); }
   function isWeighedFruitCategory(item) { return /(?:^|\s)ผลไม้(?:\s*\(ใส่กล่อง\))?$/.test(item.category || ""); }
   function receiveHandlingType(item) {
+    if (item.yieldRawCode && item.handlingType === "prepared") return "prepared";
     if (!isWeighedFruitCategory(item)) return item.handlingType === "consignment"
       || /ฝากขาย|น้ำส้ม\s*\(ขวด\)/.test(`${item.displayName || ""} ${item.name || ""}`) ? "consignment" : "standard";
     if (item.handlingType) return item.handlingType;
@@ -596,7 +605,7 @@
   function isPieceEstimatedFruit(item) {
     return receiveHandlingType(item) === "whole_fruit" && !isWeightQuantity(item) && item.unit === "ลูก" && /แตงโม|สับปะรด/.test(`${item.name || ""} ${item.displayName || ""}`);
   }
-  function needsActualWeight(item) { return isWeighedFruitCategory(item) && !isPieceEstimatedFruit(item) && ["whole_fruit", "prepared", "juiced"].includes(receiveHandlingType(item)); }
+  function needsActualWeight(item) { return (isWeighedFruitCategory(item) || Boolean(item.yieldRawCode)) && !isPieceEstimatedFruit(item) && ["whole_fruit", "prepared", "juiced"].includes(receiveHandlingType(item)); }
   function isWeightQuantity(item) { return item.inputMode === "weight"; }
   function handlingLabel(type) {
     if (type === "prepared") return "ปอก/พร้อมใช้";
@@ -1039,7 +1048,6 @@
       cash_amount: type === "return" && hasReturnRevenue() ? number($("#cashAmount").value) : 0,
       transfer_amount: type === "return" && hasReturnRevenue() ? number($("#transferAmount").value) : 0,
       thai_chuay_thai_amount: type === "return" && hasReturnRevenue() ? number($("#thaiAmount").value) : 0,
-      ...(SOUTH_BRANCH && type === "return" && hasReturnRevenue() ? { write_return_revenue: true } : {}),
       lines
     };
     if (type === "close_order") payload.submission_id = submissionIdFor(payload.business_date, lines);
@@ -1151,7 +1159,8 @@
   function renderPicker() {
     const query = $("#pickerSearch").value.trim().toLowerCase(); const selected = targetObject(state.pickerTarget);
     const receiving = state.pickerTarget === "receive";
-    const items = state.menu.filter((item) => item.active && (receiving || !selected[item.key]) && (!query || `${item.displayName} ${item.category}`.toLowerCase().includes(query)));
+    const items = state.menu.filter((item) => item.active && (receiving || !selected[item.key]) && matchesMasterSearch(
+      { name: `${item.displayName || ""} ${item.name || ""} ${item.category || ""} ${item.unit || ""}`, code: item.masterItemId }, query));
     $("#pickerList").innerHTML = items.length ? items.map((item) => {
       const hint = selected[item.key] ? "เพิ่มในร่างแล้ว"
         : receiving && !receiptCatalogId(item, {}) ? "รับได้ · ยังไม่ลงสต็อกกลาง" : "";
@@ -1219,7 +1228,7 @@
     if (catalogResult.error) throw catalogResult.error;
     if (normalizedResult.error) throw normalizedResult.error;
     state.masterItems = (catalogResult.data?.rows || []).filter((row) => row.item_id && row["เปิดใช้งาน"] !== false)
-      .map((row) => ({ code: String(row.item_id), name: String(row["ชื่อสินค้า"] || row.item_id),
+      .map((row) => ({ code: String(row.item_id), name: String(row["ชื่อสินค้า"] || row.item_id), subtype: row.subcategory_id,
         stockTargetCode: String(row.stock_target_item_id || "").trim() }));
     state.normalizedItemsByCode = new Map((normalizedResult.data || []).map((row) => [String(row.code), row.id]));
     state.normalizedRowsByCode = new Map((normalizedResult.data || []).map((row) => [String(row.code), row]));
@@ -1515,19 +1524,54 @@
     const status = await persistSettings("บันทึกการตั้งค่าแล้ว");
     if (status === "synced") $("#settingsModal").classList.add("hidden");
   }
-  function openAddItem() {
+  function renderNewItemMasterChoices() {
+    const master = $("#newItemMaster");
+    const previous = master.value;
+    const query = $("#newItemMasterSearch").value;
+    const option = (row) => `<option value="${escapeHtml(row.code)}">${escapeHtml(row.name)} · ${escapeHtml(row.code)}</option>`;
+    master.innerHTML = '<option value="">ยังไม่ผูก (รับได้ ไม่อัปเดตสต็อกกลาง)</option>' +
+      state.masterItems.filter(row => row.code === previous || matchesMasterSearch(row, query)).map(option).join("");
+    master.value = previous;
+    const raw = $("#newItemYieldRaw"), previousRaw = raw.value;
+    raw.innerHTML = '<option value="">เลือกผลไม้ดิบ</option>' + state.masterItems.filter(row => row.subtype === "SUB-0001").map(option).join("");
+    if ([...raw.options].some(row => row.value === (previousRaw || master.value))) raw.value = previousRaw || master.value;
+    $("#newItemYieldField").hidden = $("#newItemHandling").value !== "prepared";
+  }
+  async function openAddItem() {
     if (DEMO_MODE || isStaffView() || !state.access?.canManage) return;
     $("#newItemCategory").innerHTML = categoryNames().map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join("");
     $("#newItemName").value = ""; $("#newItemCategory").value = categoryNames()[0] || ""; $("#newItemUnit").value = "";
+    $("#newItemHandling").value = "standard"; $("#newItemMasterSearch").value = "";
+    $("#newItemHandling").querySelector('option[value="prepared"]').disabled = !state.context?.shared_order_catalog;
+    $("#newItemMaster").value = ""; $("#newItemYieldRaw").value = "";
     $("#addItemError").textContent = "";
     $("#addItemModal").classList.remove("hidden");
+    renderNewItemMasterChoices();
+    try { await loadMasterItems(); renderNewItemMasterChoices(); }
+    catch (_) { $("#addItemError").textContent = "โหลดสินค้ากลางไม่สำเร็จ กดอัปเดตข้อมูลแล้วลองใหม่"; }
   }
   async function addMenuItem() {
     if (DEMO_MODE || isStaffView() || !state.access?.canManage) return;
     const name = $("#newItemName").value.trim(); const category = $("#newItemCategory").value.trim(); const unit = $("#newItemUnit").value.trim();
     if (!name || !category || !categoryNames().includes(category)) { $("#addItemError").textContent = "กรุณากรอกชื่อรายการและเลือกประเภท"; return; }
     const key = keyFor(name, unit); if (state.menu.some((item) => item.displayName === (unit ? `${name} (${unit})` : name))) { $("#addItemError").textContent = "มีรายการนี้แล้ว"; return; }
-    const item = { key: globalThis.crypto?.randomUUID?.() || key, displayName: unit ? `${name} (${unit})` : name, name, category, unit, inputMode: "quantity", active: true, defaultReturn: false, sortOrder: state.menu.length };
+    const handlingType = $("#newItemHandling").value;
+    const selected = $("#newItemMaster").value;
+    const yieldRawCode = handlingType === "prepared" ? $("#newItemYieldRaw").value : "";
+    if (handlingType === "prepared" && !state.context?.shared_order_catalog) {
+      $("#addItemError").textContent = "การผูก Usable Weight ยังไม่เปิดใช้งาน กดอัปเดตข้อมูลแล้วลองใหม่"; return;
+    }
+    if (handlingType === "prepared" && (!selected || !yieldRawCode)) {
+      $("#addItemError").textContent = "เลือกสินค้ากลางและผลไม้ดิบสำหรับคำนวณ Usable Weight"; return;
+    }
+    const mapping = canonicalCodeFor(selected ? [selected] : [], state.normalizedRowsByCode, state.masterItemsByCode);
+    if (mapping.error) { $("#addItemError").textContent = mapping.error; return; }
+    const item = withMasterItemCodes({ key: globalThis.crypto?.randomUUID?.() || key, displayName: unit ? `${name} (${unit})` : name,
+      name, category, unit, inputMode: handlingType === "prepared" ? "weight" : "quantity", handlingType, yieldRawCode,
+      costingBasis: costingBasisForHandling(handlingType), active: true, defaultReturn: false, sortOrder: state.menu.length },
+      mapping.code ? [mapping.code, selected] : [], mapping.code);
+    try { await ensureMappedCatalogItems([item, ...(yieldRawCode ? [{masterItemId:yieldRawCode}] : [])]); }
+    catch (error) { $("#addItemError").textContent = error.message; return; }
     state.menu.push(item);
     const status = await persistSettings("เพิ่มรายการแล้ว");
     if (!status) { state.menu = state.menu.filter((row) => row !== item); $("#addItemError").textContent = "บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง"; return; }
@@ -1887,6 +1931,9 @@
     };
     $("#clearOrderFromSummary").onclick = () => { if (confirm("ล้างรายการสั่งของทั้งหมด?")) clearOrder(); };
     $("#saveSettings").onclick = saveSettings; $("#openAddItem").onclick = openAddItem; $("#addMenuItem").onclick = addMenuItem; $("#openSortSettings").onclick = openSortSettings; $("#saveSortOrder").onclick = saveSortOrder; $("#saveEditedItem").onclick = saveEditedItem;
+    $("#newItemMasterSearch").oninput = renderNewItemMasterChoices;
+    $("#newItemMaster").onchange = renderNewItemMasterChoices;
+    $("#newItemHandling").onchange = renderNewItemMasterChoices;
     if ($("#editItemStockBigc")) $("#editItemStockBigc").onchange = (event) => {
       $("#editItemStockTawanaField")?.classList.toggle("hidden", !event.target.checked);
       if (!event.target.checked && $("#editItemStockTawana")) $("#editItemStockTawana").checked = false;
@@ -1988,12 +2035,17 @@
     renderAll(); setSync("โหมดทดลอง","pending");
   }
   if(SOUTH_BRANCH) {
-    document.title='BigC พัทยาใต้ | BOY Operation';
+    document.title='BigC พัทยาใต้';
     $('.branch-brand strong').textContent='BigC พัทยาใต้';
     $('.branch-mark').textContent='BS';
     $('#settingsReconnect').href='burger.html?next='+encodeURIComponent('bigc-v2.html?branch='+BRANCH_CODE)+'&online=1';
     $('.demo-link')?.setAttribute('href','bigc-demo.html?branch='+BRANCH_CODE);
     $('.revenue-card').hidden = true;
+    $('button[data-tab="return"] .workflow-tab-label').textContent = "คืนของ";
+    $('#panel-return .panel-date>span').textContent = "วันที่คืนของ";
+    $('#returnDate').setAttribute("aria-label", "วันที่คืนของ");
+    $('#submitReturn').textContent = "บันทึกคืนของ";
+    $('#openStaffLink').href = 'bigc-v2.html?branch='+BRANCH_CODE+'&view=staff&online=1';
   }
   initializeKeyboardDismiss();
   initializePersonalSettings();

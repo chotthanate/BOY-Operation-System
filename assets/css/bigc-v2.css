@@ -136,6 +136,7 @@ body.staff-view #settingsButton{display:grid!important}
 .modal-sheet>header{position:sticky;top:-16px;z-index:8;margin:-16px -16px 12px;padding:16px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.97);backdrop-filter:blur(12px)}
 #settingsHome.hidden,#settingsDetail.hidden,#settingsBack.hidden,#openAddItem.hidden,#openFruitCostSettings.hidden{display:none}
 .edit-item-fields label.hidden{display:none}
+.edit-item-fields label[hidden]{display:none}
 .settings-sheet{overscroll-behavior:contain}
 .settings-sheet>.settings-header{position:sticky;top:-16px;z-index:8;margin:-16px -16px 12px;padding:16px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.97);backdrop-filter:blur(12px)}
 .settings-heading{display:flex;align-items:center;gap:9px;min-width:0}
