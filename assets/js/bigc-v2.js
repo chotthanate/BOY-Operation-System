@@ -34,6 +34,7 @@
     order: {}, receive: {}, returns: {}, receiveHistory: [], receiveRounds: [], receiveExpanded: new Set(), receiveTopRoundId: "", orderHistory: [], activeTab: "close", pickerTarget: "receive", sortMode: "categories", sortCategory: "", settingsSection: "", editingKey: "",
     cloudTimer: 0, cloudDraftPromise: null, saving: false, started: false, authContext: null, access: null, sortSnapshot: null, mappingDirty: false, editingMasterCodes: [], settingsConflict: "",
     loadingPage: false, menuRefreshInFlight: false, lastMenuRefresh: 0,
+    receiveRefresh: null, receiveQueueDate: "", lastReceiveRefresh: 0, receiveSeenRounds: new Set(), receiveQueueKeys: new Set(), receiveRefreshDeferred: false,
     fruitCostItems: [], fruitCostRules: [], fruitWeights: [], fruitYieldRows: [], masterItems: [], normalizedItemsByCode: new Map(), normalizedRowsByCode: new Map(), masterItemsByCode: new Map(), sharedStockVariants: new Map(), sharedStockTargets: new Map()
   };
 
@@ -332,6 +333,50 @@
     }
   }
 
+  async function refreshActiveReceive({ forPicker = false } = {}) {
+    if (DEMO_MODE || !state.session || !state.branch?.id || !navigator.onLine
+      || state.loadingPage || state.saving || state.activeTab !== "receive") return false;
+    const date = $("#receiveDate").value;
+    if (!date) return false;
+    if (state.receiveRefresh?.date === date) return state.receiveRefresh.promise;
+    if (!forPicker && state.receiveQueueDate === date && Date.now() - state.lastReceiveRefresh < 3000) return true;
+    const request = { date, promise: null };
+    state.receiveRefresh = request;
+    request.promise = (async () => {
+      try {
+        const [context, rounds] = await Promise.all([
+          workflowApi.rpc("get_bigc_v2_context", { target_date: date }),
+          workflowApi.rpc("get_bigc_v2_receive_order_rounds", { target_date: date })
+        ]);
+        if (context.error || rounds.error) throw context.error || rounds.error;
+        if (state.receiveRefresh !== request || state.loadingPage || state.saving
+          || state.activeTab !== "receive" || $("#receiveDate").value !== date
+          || context.data?.branch?.id !== state.branch.id) return false;
+        if (document.activeElement?.matches("#receiveList input, #receiveList select")) {
+          state.receiveRefreshDeferred = true;
+          return false;
+        }
+        state.contexts.receive = context.data;
+        state.context = state.contexts.receive;
+        applyPublishedMenu(context.data.settings, state.menu);
+        state.receiveRounds = rounds.data || [];
+        seedReceiveFromRounds(state.receiveRounds, (context.data.workflows || []).filter(row => row.workflow_type === "receive"));
+        state.lastReceiveRefresh = Date.now();
+        renderOrder(); renderReceive();
+        if (!$("#pickerModal").classList.contains("hidden") && state.pickerTarget === "receive") renderPicker();
+        return true;
+      } catch (_) {
+        if (state.activeTab === "receive" && $("#receiveDate").value === date) {
+          notice("อัปเดตรายการรอรับล่าสุดไม่สำเร็จ · กดอัปเดตข้อมูลเพื่อลองอีกครั้ง", true);
+        }
+        return false;
+      } finally {
+        if (state.receiveRefresh === request) state.receiveRefresh = null;
+      }
+    })();
+    return request.promise;
+  }
+
   async function refreshPublishedStaffMenu() {
     if (DEMO_MODE || !state.session || !state.access || !isStaffView() || !state.branch?.id
       || document.visibilityState !== "visible" || !navigator.onLine || state.loadingPage || state.saving
@@ -403,8 +448,10 @@
         ...(state.contexts.receive.workflows || []).filter((row) => row.workflow_type === "receive"),
         ...(state.contexts.returns.workflows || []).filter((row) => row.workflow_type === "return")
       ]);
-      if (!roundsResult.error) seedReceiveFromRounds(state.receiveRounds,
-        (state.contexts.receive.workflows || []).filter((row) => row.workflow_type === "receive"));
+      if (!roundsResult.error) {
+        seedReceiveFromRounds(state.receiveRounds, (state.contexts.receive.workflows || []).filter((row) => row.workflow_type === "receive"));
+        state.lastReceiveRefresh = Date.now();
+      }
       seedDefaultReturns();
       renderAll();
       applyAccessMode();
@@ -496,11 +543,18 @@
         receipt_key: oldDraft?.receipt_key || newReceiptKey(),
         input_mode: oldDraft?.input_mode || item.inputMode, checked: oldDraft?.checked === true };
     }));
-    const top = rounds[0]?.id || "";
-    if (state.receiveTopRoundId !== top) {
-      state.receiveTopRoundId = top;
-      state.receiveExpanded = new Set(top ? [top] : []);
+    const date = $("#receiveDate").value;
+    if (state.receiveQueueDate !== date) {
+      state.receiveQueueDate = date;
+      state.receiveSeenRounds = new Set();
+      state.receiveExpanded = new Set();
     }
+    rounds.forEach(round => {
+      if (!state.receiveSeenRounds.has(round.id)) state.receiveExpanded.add(round.id);
+      state.receiveSeenRounds.add(round.id);
+    });
+    state.receiveQueueKeys = new Set(rounds.flatMap(round => (round.lines || []).map(line => `${round.id}:${line.line_key}`)));
+    state.receiveTopRoundId = rounds[0]?.id || "";
     $("#receiveSourceLabel").textContent = rounds.length ? `${rounds.length} ใบสั่งของ` :
       received.length ? "รับรายการครบแล้ว · เพิ่มรายการระหว่างวันได้" : "รายการรอรับ";
   }
@@ -668,7 +722,7 @@
   }
   function findMenu(key, line) { return state.menu.find((item) => item.key === key || item.key === line?.line_key) || { key, displayName: line.item_name, name: line.item_name, category: line.category_name || "อื่นๆ", unit: line.unit_name || "", inputMode: line.input_mode || "quantity", handlingType: line.handling_type || "", costingBasis: line.costing_basis || "", itemId: line.item_id || null, sortOrder: line.sort_order || 0 }; }
   function renderReceive() {
-    const entries = Object.entries(state.receive); let checked = 0;
+    const entries = Object.entries(state.receive).filter(([key, line]) => isVisibleReceiveLine(key, line)); let checked = 0;
     const renderRow = ([key, line]) => {
       const item = findMenu(key, line); if (line.checked) checked += 1;
       return `<div class="item-row ${line.checked ? "" : "unchecked"}" data-swipe-key="${escapeHtml(key)}" data-swipe-target="receive"><button class="swipe-delete" data-remove-target="receive" data-key="${escapeHtml(key)}" type="button">ไม่ได้รับ</button><div class="item-row-inner receive-row-inner"><label class="receive-check"><input data-receive-check="${escapeHtml(key)}" type="checkbox" ${line.checked ? "checked" : ""}><span class="item-copy"><strong>${escapeHtml(item.displayName)}</strong><small>${escapeHtml(item.unit || "จำนวน")}</small>${costStatusHtml(line)}</span></label>${receiveControls(item, line, key)}</div>${line.checked ? renderBrandAllocations(item, line, key) : ""}</div>`;
@@ -685,7 +739,7 @@
       const title = `สั่ง ${formatThaiDate(round.business_date)}${time ? ` · ${time} น.` : ""}`;
       return `<details class="receive-order-card" data-receive-round="${escapeHtml(round.id)}" ${state.receiveExpanded.has(round.id) || (!state.receiveTopRoundId && index === 0) ? "open" : ""}><summary><strong>${escapeHtml(title)}</strong><span>${rows.length} รายการ</span></summary><div class="receive-order-lines">${renderGroups(rows)}</div></details>`;
     });
-    if (manual.length) cards.push(`<section class="receive-manual-card"><h3>รายการเพิ่มเอง</h3><div class="receive-order-lines">${renderGroups(manual)}</div></section>`);
+    if (manual.length) cards.push(`<section class="receive-manual-card"><h3>รายการเพิ่มเอง · ร่างในเครื่องนี้</h3><div class="receive-order-lines">${renderGroups(manual)}</div></section>`);
     $("#receiveList").innerHTML = cards.length ? cards.join("") : `<div class="empty-state">ไม่มีรายการรอรับ<br>กด “+ เพิ่ม” เมื่อมีของเข้าระหว่างวัน</div>`;
     $("#receiveProgress").textContent = `${checked} / ${entries.length} รายการ`;
     $("#receiveProgressBar").style.width = `${entries.length ? checked / entries.length * 100 : 0}%`;
@@ -910,10 +964,15 @@
   }
   function removeLine(target, key) { delete targetObject(target)[key]; saveDraft(); target === "receive" ? renderReceive() : renderReturns(); }
 
+  function isVisibleReceiveLine(key, line) {
+    if (!line.source_round_id || !Array.isArray(state.receiveRounds) || state.receiveQueueDate !== $("#receiveDate").value) return true;
+    return state.receiveQueueKeys.has(line.source_line_key) || state.receiveQueueKeys.has(key);
+  }
+
   function linesFor(type) {
     if (type === "close_order") return state.menu.filter((item) => number(state.order[item.key]) > 0).map((item) => ({ ...lineFromMenu(item, state.order[item.key], "quantity"), received: true }));
     const source = type === "receive" ? state.receive : state.returns;
-    return Object.entries(source).filter(([key, line]) => type === "receive" ? line.checked && (needsActualWeight(findMenu(key, line)) || number(line.quantity) > 0) : number(line.quantity) > 0).map(([key, line]) => {
+    return Object.entries(source).filter(([key, line]) => type === "receive" ? isVisibleReceiveLine(key, line) && line.checked && (needsActualWeight(findMenu(key, line)) || number(line.quantity) > 0) : number(line.quantity) > 0).map(([key, line]) => {
       const item = findMenu(key, line); const handlingType = type === "receive"
         ? receiveHandlingType(item) : line.handling_type || receiveHandlingType(item);
       const originalId = line.item_id || (type === "receive" ? receiptCatalogId(item, line) : item.itemId || item.item_id || null);
@@ -940,6 +999,11 @@
 
   async function submitWorkflow(type, { reload = true, deferMirror = false } = {}) {
     if (state.saving) return false;
+    if (type === "receive") {
+      const empty = Object.entries(state.receive).find(([key, line]) => line.checked && isVisibleReceiveLine(key, line)
+        && !needsActualWeight(findMenu(key, line)) && !number(line.quantity));
+      if (empty) { notice(`กรอกจำนวนที่รับจริง: ${findMenu(empty[0], empty[1]).displayName}`, true); return false; }
+    }
     const lines = linesFor(type);
     if (type === "close_order" && !lines.length) { notice("ยังไม่มีรายการสั่งของ", true); return false; }
     if (type === "receive" && !lines.length) { notice("กรุณาเช็กรายการที่ได้รับอย่างน้อย 1 รายการ", true); return false; }
@@ -1077,12 +1141,35 @@
     return state.receiveRounds.some((round) => round.id === submissionId);
   }
 
-  function openPicker(target) { state.pickerTarget = target; $("#pickerSearch").value = ""; $("#pickerModal").classList.remove("hidden"); renderPicker(); }
+  function openPicker(target) {
+    state.pickerTarget = target;
+    $("#pickerSearch").value = "";
+    $("#pickerModal").classList.remove("hidden");
+    renderPicker();
+    if (target === "receive") void refreshActiveReceive({ forPicker: true });
+  }
   function renderPicker() {
     const query = $("#pickerSearch").value.trim().toLowerCase(); const selected = targetObject(state.pickerTarget);
-    const items = state.menu.filter((item) => item.active && !selected[item.key] && (!query || `${item.displayName} ${item.category}`.toLowerCase().includes(query)));
-    $("#pickerList").innerHTML = items.length ? items.map((item) => `<button class="picker-item" data-pick="${item.key}" type="button"><span><strong>${escapeHtml(item.displayName)}</strong><small>${escapeHtml(item.category)}</small></span><b>＋</b></button>`).join("") : `<div class="empty-state">ไม่พบรายการ</div>`;
-    $$('[data-pick]').forEach((button) => { button.onclick = () => { const item = state.menu.find((row) => row.key === button.dataset.pick); selected[item.key] = { ...lineFromMenu(item), ...(state.pickerTarget === "receive" ? { receipt_key: newReceiptKey() } : {}), checked: state.pickerTarget === "receive" }; saveDraft(); $("#pickerModal").classList.add("hidden"); state.pickerTarget === "receive" ? renderReceive() : renderReturns(); }; });
+    const receiving = state.pickerTarget === "receive";
+    const items = state.menu.filter((item) => item.active && (receiving || !selected[item.key]) && (!query || `${item.displayName} ${item.category}`.toLowerCase().includes(query)));
+    $("#pickerList").innerHTML = items.length ? items.map((item) => {
+      const hint = selected[item.key] ? "เพิ่มในร่างแล้ว"
+        : receiving && !receiptCatalogId(item, {}) ? "รับได้ · ยังไม่ลงสต็อกกลาง" : "";
+      return `<button class="picker-item" data-pick="${escapeHtml(item.key)}" type="button"><span><strong>${escapeHtml(item.displayName)}</strong><small>${escapeHtml(item.category)}${hint ? ` · ${hint}` : ""}</small></span><b>${selected[item.key] ? "›" : "＋"}</b></button>`;
+    }).join("") : `<div class="empty-state">ไม่พบรายการ</div>`;
+    $$('[data-pick]').forEach((button) => { button.onclick = () => {
+      const item = state.menu.find((row) => row.key === button.dataset.pick);
+      if (!item) return;
+      if (!selected[item.key]) {
+        selected[item.key] = { ...lineFromMenu(item), ...(receiving ? { receipt_key: newReceiptKey() } : {}), checked: receiving };
+        saveDraft();
+      }
+      $("#pickerModal").classList.add("hidden");
+      if (receiving) {
+        renderReceive();
+        $$("[data-swipe-key]").find(row => row.dataset.swipeKey === item.key)?.scrollIntoView({ block: "center" });
+      } else renderReturns();
+    }; });
   }
 
   function openSettings() {
@@ -1645,6 +1732,7 @@
     $$(".workflow-panel").forEach((panel) => panel.classList.toggle("active", panel.id === `panel-${tab}`));
     updateCartBar();
     if (tab === "close") refreshPublishedStaffMenu();
+    if (tab === "receive") void refreshActiveReceive();
   }
   function initializePersonalSettings() {
     let size = "small";
@@ -1731,8 +1819,13 @@
       if (id === "orderDate") state.order = {};
       if (id === "receiveDate") state.receive = {};
       if (id === "returnDate") { state.returns = {}; $("#cashAmount").value = ""; $("#transferAmount").value = ""; $("#thaiAmount").value = ""; }
-      renderDateDisplays(); const local = readLocalDraft(); hydrateDraft(local); saveDraft(); loadPage();
+      renderDateDisplays(); const local = readLocalDraft(); hydrateDraft(local); loadPage();
     }; });
+    $("#receiveList").addEventListener("focusout", () => {
+      if (!state.receiveRefreshDeferred) return;
+      state.receiveRefreshDeferred = false;
+      window.setTimeout(() => void refreshActiveReceive(), 0);
+    });
     $("#refreshButton").onclick = loadPage;
     $("#settingsButton").onclick = openSettings; $("#staffSortButton").onclick = openSortSettings; $("#addReceiveButton").onclick = () => openPicker("receive"); $("#addReturnButton").onclick = () => openPicker("returns");
     $("#submitReceive").onclick = async () => {
@@ -1843,9 +1936,10 @@
     }; });
     $$('[data-clear]').forEach((button) => { button.onclick = () => { if (confirm("ล้างรายการสั่งของทั้งหมด?")) clearOrder(); }; });
     window.addEventListener("online", async () => { await flushPendingSettings(); saveCloudDraft(); refreshPublishedStaffMenu(); });
-    window.addEventListener("focus", refreshPublishedStaffMenu);
+    window.addEventListener("focus", () => { if (state.activeTab === "receive") void refreshActiveReceive(); else refreshPublishedStaffMenu(); });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveCloudDraft();
+      else if (state.activeTab === "receive") void refreshActiveReceive();
       else refreshPublishedStaffMenu();
     });
   }

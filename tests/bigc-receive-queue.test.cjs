@@ -157,7 +157,10 @@ test('two order slips for one morning retain separate quantities and checked dra
   assert.equal(qa.state.receive.a,undefined);
   assert.equal(qa.state.receiveTopRoundId,newer.id);
   assert.equal(qa.state.receiveExpanded.has(newer.id),true);
-  assert.equal(qa.state.receiveExpanded.has(older.id),false);
+  assert.equal(qa.state.receiveExpanded.has(older.id),true);
+  qa.state.receiveExpanded.delete(older.id);
+  qa.seedReceiveFromRounds([newer,older]);
+  assert.equal(qa.state.receiveExpanded.has(older.id),false, 'refresh must respect a manually collapsed slip');
   assert.equal(qa.linesFor('receive')[0].source_line_key,`${older.id}:a`);
 });
 

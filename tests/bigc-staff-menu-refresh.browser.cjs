@@ -17,7 +17,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       await page.goto(`https://fixture.local/bigc-v2.html?view=staff&branch=${branch}`);
       await page.evaluate(() => { document.querySelector('#boyAuthPendingStyle')?.remove(); document.querySelector('#boyAuthFallback')?.remove(); });
       await page.addScriptTag({ content: read('assets/js/bigc-master-mapping.js') });
-      await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu,renderOrderSummary,renderReceive,applyAccessMode,lineFromMenu,linesFor};})();') });
+      await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu,refreshActiveReceive,openPicker,renderOrderSummary,renderReceive,applyAccessMode,lineFromMenu,linesFor};saveDraft=()=>{};})();') });
       await page.evaluate(async (code) => {
         const { state } = qa;
         const item = (key, name) => ({ key, name, displayName: name, category: 'อื่นๆ', unit: 'ชิ้น', active: true });
@@ -88,10 +88,42 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       await page.evaluate(() => { qa.state.access = {canManage:true}; qa.applyAccessMode(); });
       assert.equal(await page.locator('#cashAmount').isVisible(),true);
       assert.equal(await page.locator('#transferAmount').isVisible(),true);
+      await page.evaluate(async () => {
+        const {state,lineFromMenu} = qa;
+        state.activeTab = 'receive';
+        document.querySelectorAll('.workflow-panel').forEach(panel => panel.classList.toggle('active',panel.id==='panel-receive'));
+        const fresh = {key:'snack',name:'บิสกิตแบน',displayName:'บิสกิตแบน (กล่อง)',category:'🍬 ขนม',unit:'กล่อง',inputMode:'quantity',active:true};
+        const ordered = state.menu[0];
+        const slip = (id, item) => ({id,business_date:'2026-11-28',lines:[lineFromMenu(item, 3)]});
+        const rounds = [slip('latest',fresh),slip('earlier',ordered)];
+        const context = {
+          branch: state.branch, settings: {version:5,menu_config:[...state.menu,fresh],default_return_keys:[]},
+          workflows: [{workflow_type:'receive',lines:[{line_key:'already-received',source_line_key:'earlier:'+ordered.key}]}]
+        };
+        state.receive = { original: {...lineFromMenu(state.menu[1], 2),receipt_key:'receipt-original',checked:true} };
+        let reply = (requested, args) => {
+          const operation = requested === 'bigc_branch_request' ? args.operation : requested;
+          return {data: operation === 'get_bigc_v2_context' ? context : rounds};
+        };
+        state.client = {schema: () => ({rpc:reply})};
+        await qa.refreshActiveReceive({forPicker:true});
+        qa.state.session = null;
+        qa.openPicker('receive');
+      });
+      assert.deepEqual(await page.locator('[data-receive-round]').evaluateAll(rows=>rows.map(row=>[row.dataset.receiveRound,row.open])),[['latest',true]]);
+      assert.match(await page.locator('[data-pick="snack"]').innerText(),/รับได้ · ยังไม่ลงสต็อกกลาง/);
+      await page.locator('[data-pick="snack"]').click();
+      assert.equal(await page.locator('[data-swipe-key="snack"]').count(),1);
+      await page.locator('input[data-qty-target="receive"][data-key="snack"]').fill('2');
+      assert.deepEqual(await page.evaluate(()=>qa.linesFor('receive').find(l=>l.item_name==='บิสกิตแบน (กล่อง)')?.quantity),2);
+      await page.evaluate(()=>qa.openPicker('receive'));
+      assert.match(await page.locator('[data-pick="snack"]').innerText(),/เพิ่มในร่างแล้ว/);
+      await page.locator('[data-pick="snack"]').click();
+      assert.equal(await page.locator('[data-swipe-key="snack"]').count(),1);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       assert.deepEqual(errors, []);
       await page.close();
     }
   } finally { await browser.close(); }
-  console.log('Both BigC branches at 390px: staff menu sync, per-round category order, full-mode revenue');
+  console.log('Both BigC branches at 390px: shared receipt refresh, unmapped item picker, preserved receipts and category order');
 })().catch(error => { console.error(error); process.exitCode = 1; });
