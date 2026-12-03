@@ -12,7 +12,7 @@
   const escapeHtml = (value = "") => String(value).replace(/[&<>'"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[char]));
   const localDate = (date) => date.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
   const thaiDate = (value, options = {}) => new Date(`${value}T12:00:00+07:00`).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", ...options });
-  const paymentNames = { cash: "เงินสด", transfer: "เงินโอน", government: "ไทยช่วยไทย", other: "อื่น ๆ" };
+  const paymentNames = { cash: "เงินสด", transfer: "เงินโอน", government: "ไทยช่วยไทย", other: "อื่น ๆ", employee_tab: "พนักงานเซ็น" };
   const channelNames = { store: "หน้าร้าน", walk_in: "หน้าร้าน", dine_in: "รับประทานที่ร้าน", delivery: "เดลิเวอรี", online: "ออนไลน์", takeaway: "ซื้อกลับ", other: "อื่น ๆ" };
   const gposBranch = "BIGC-CENTRAL-PATTAYA";
   const branchMeta = {
@@ -101,7 +101,8 @@
       const meta = branchMeta[branch.code] || {};
       const href = dashboardDetail(branch.code, data.date, data.date, data.date);
       const preview = branch.code === gposBranch ? gpos : null;
-      const gposNote = preview ? `<small class="store-gpos${preview.stale ? " stale" : ""}">${preview.note}</small>` : "";
+      const gposNote = preview ? `<small class="store-gpos${preview.stale ? " stale" : ""}">${preview.note}</small>`
+        : Number(branch.employeeTab) > 0 ? `<small class="store-gpos">รวมยอดเซ็น ${money(branch.employeeTab)}</small>` : "";
       return `<a class="store" href="${href}" style="--accent:${meta.color || "#0b876b"};--accent-soft:${meta.soft || "#e8f6f0"}"><span class="store-head"><span class="store-name">${escapeHtml(branch.name)}</span><span class="go">›</span></span><strong class="store-total">${money(preview?.amount ?? branch.income)}</strong>${gposNote}<span class="split"><span>เงินสด<strong>${money(branch.cash)}</strong></span><span>เงินโอน<strong>${money(branch.transfer)}</strong></span><span>ไทยช่วยไทย<strong>${money(branch.government)}</strong></span></span><span class="store-foot"><span>รายจ่าย <b>${money(branch.expense)}</b></span><span>${preview?.amount != null ? "สุทธิบัญชี" : "สุทธิ"} <b>${money(branch.net)}</b></span></span></a>`;
     }).join("") : '<div class="empty">ยังไม่มีข้อมูลสาขา</div>';
   }
@@ -197,7 +198,7 @@
     const totals = data.totals || {};
     $("#branchUpdated").textContent = `${thaiDate(data.dateFrom)}${data.dateFrom === data.dateTo ? "" : ` – ${thaiDate(data.dateTo)}`} · อัปเดต ${new Date(data.generatedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`;
     $("#metricGrid").innerHTML = [
-      ["ยอดขายสุทธิ", money(gpos?.amount ?? totals.revenue), gpos?.note ?? (data.manualRevenue>0 ? "รวมยอดสรุปประจำวัน" : `${count(totals.orders)} ออเดอร์`), `accent${gpos?.stale ? " gpos-stale" : ""}`],
+      ["ยอดขายสุทธิ", money(gpos?.amount ?? totals.revenue), gpos?.note ?? (Number(totals.employeeTab)>0 ? `รวมยอดเซ็น ${money(totals.employeeTab)}` : data.manualRevenue>0 ? "รวมยอดสรุปประจำวัน" : `${count(totals.orders)} ออเดอร์`), `accent${gpos?.stale ? " gpos-stale" : ""}`],
       ["รายจ่าย", money(totals.expenses), `${count(totals.expenseTransactions)} รายการ`, ""],
       ["เงินลงทุน", money(totals.investment), "แยกจากรายจ่ายดำเนินงาน", ""],
       ["คงเหลือก่อนต้นทุน", money(totals.net), gpos?.amount != null ? "เฉพาะยอดที่บันทึกแล้ว" : "ยอดขายหักรายจ่าย", ""],

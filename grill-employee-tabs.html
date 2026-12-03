@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5faf7">
+  <title>ยอดเซ็นพนักงาน | BOY Operation</title>
+  <link rel="stylesheet" href="assets/css/grill-employee-tabs.css?v=1">
+  <style id="boyAuthPendingStyle">html{visibility:hidden}</style>
+</head>
+<body data-require-online="1">
+  <div id="boyAuthFallback" role="status" style="visibility:visible;padding:24px;text-align:center">กำลังเปิดหน้า…</div>
+  <script src="assets/js/boy-auth-status.js?v=20261204-tabs1"></script>
+  <main class="tabs-page">
+    <header class="page-header">
+      <a href="index.html" class="button icon-button" aria-label="กลับหน้าหลัก">‹</a>
+      <div><h1>ยอดเซ็นพนักงาน</h1><small>ร้านเนื้อย่าง</small></div>
+      <button type="button" id="reload" class="icon-button" aria-label="โหลดรายการใหม่" title="โหลดรายการใหม่">↻</button>
+    </header>
+    <section class="summary" aria-label="ยอดรวมร้านเนื้อย่าง">
+      <div class="stat primary-stat"><small>ยอดค้างรวม</small><strong id="balance-total">—</strong></div>
+      <div class="stat"><small>ยอดรับชำระแล้ว</small><strong id="paid-total">—</strong></div>
+      <div class="stat"><small>ยอดเซ็นรวม</small><strong id="sale-total">—</strong></div>
+    </section>
+    <div id="pending-box" class="pending" hidden>
+      <p>ยังไม่ทราบผลการรับชำระบิล <strong id="pending-order"></strong></p>
+      <button type="button" id="resume">ตรวจสอบรายการเดิม</button>
+    </div>
+    <p id="status" role="status" hidden></p>
+    <p id="error" role="alert" hidden></p>
+    <div class="filters" id="filters" aria-label="สถานะยอดเซ็น">
+      <button type="button" data-filter="open" aria-pressed="true">ค้างชำระ</button>
+      <button type="button" data-filter="paid" aria-pressed="false">ชำระครบ</button>
+      <button type="button" data-filter="all" aria-pressed="false">ทั้งหมด</button>
+    </div>
+    <section id="list" aria-label="ยอดเซ็นแยกตามพนักงาน" aria-busy="true"></section>
+  </main>
+  <dialog id="settle-dialog" aria-labelledby="settle-title">
+    <form id="settle-form">
+      <h2 id="settle-title">บันทึกรับชำระ</h2>
+      <p class="bill-ref" id="bill-ref"></p>
+      <p id="bill-balance"></p>
+      <div class="payment-fields">
+        <label>จำนวนเงิน (บาท)<input id="pay-amount" type="number" inputmode="decimal" min="0.01" step="0.01" required></label>
+        <label>ช่องทางที่ได้รับ<select id="pay-method" required><option value="">เลือกช่องทาง</option><option value="cash">เงินสด</option><option value="transfer">เงินโอน</option></select></label>
+      </div>
+      <p id="payment-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="cancel-payment">ยกเลิก</button>
+        <button type="submit" class="primary-button" id="record-payment">ยืนยันรับเงิน</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="assets/vendor/supabase-2.119.2.js"></script>
+  <script src="assets/js/boy-central-config.js?v=20261115-finance-1"></script>
+  <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script>
+  <script src="assets/js/grill-employee-tabs.js?v=1"></script>
+  <script src="assets/js/boy-auth-guard.js?v=20261204-tabs1"></script>
+</body>
+</html>

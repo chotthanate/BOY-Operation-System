@@ -1,0 +1,222 @@
+(() => {
+  'use strict';
+
+  const byId = id => document.getElementById(id);
+  const list = byId('list');
+  const dialog = byId('settle-dialog');
+  const form = byId('settle-form');
+  const fields = [byId('pay-amount'), byId('pay-method')];
+  const labels = { cash: 'เงินสด', transfer: 'เงินโอน' };
+  const formatMoney = new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const formatDate = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
+  const nameOrder = new Intl.Collator('th-TH', { numeric: true });
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+  const money = value => '฿' + formatMoney.format(value / 100);
+  const cents = value => Math.round(Number(value) * 100);
+  const date = value => {
+    const parsed = new Date(value || '');
+    return Number.isNaN(parsed.getTime()) ? '—' : formatDate.format(parsed);
+  };
+
+  let rows = [], filter = 'open', selected, pending, storageKey, loading = false, submitting = false, started = false;
+
+  function show(id, message = '') {
+    const element = byId(id);
+    element.textContent = message;
+    element.hidden = !message;
+  }
+
+  async function rpc(name, args) {
+    if (!navigator.onLine) throw new Error('กรุณาเชื่อมต่ออินเทอร์เน็ต');
+    const result = await window.BOY_AUTH_CLIENT.rpc(name, args).abortSignal(AbortSignal.timeout(12000));
+    if (result.error) throw Object.assign(new Error(result.error.message), { code: result.error.code, status: result.status });
+    return result.data;
+  }
+
+  function errorMessage(error, fallback) {
+    if (error.status === 401) return 'กรุณาเข้าสู่ระบบ BOY อีกครั้ง';
+    if (error.code === '42501' || error.status === 403) return 'บัญชีนี้ไม่มีสิทธิ์จัดการยอดเซ็นร้านเนื้อย่าง';
+    if (error.code === 'PGRST202') return 'ฟังก์ชันยอดเซ็นยังไม่เปิดใช้งาน';
+    if (!navigator.onLine) return 'กรุณาเชื่อมต่ออินเทอร์เน็ต';
+    return fallback;
+  }
+
+  function readPending() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey));
+      if (saved && uuid.test(saved.tab_id) && uuid.test(saved.request_id)
+        && Object.hasOwn(labels, saved.method) && Number.isSafeInteger(cents(saved.amount)) && cents(saved.amount) > 0) return saved;
+    } catch (_) { /* New window or storage is unavailable. */ }
+    return null;
+  }
+
+  function writePending(next) {
+    if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
+    else sessionStorage.removeItem(storageKey);
+    pending = next;
+  }
+
+  function employeeGroups() {
+    const grouped = new Map();
+    for (const row of rows) {
+      const group = grouped.get(row.employeeId) || { id: row.employeeId, name: row.employeeName, balance: 0, total: 0, bills: [] };
+      group.balance += row.balance;
+      group.total += row.total;
+      group.bills.push(row);
+      grouped.set(row.employeeId, group);
+    }
+    return [...grouped.values()].sort((left, right) => right.balance - left.balance || nameOrder.compare(left.name, right.name));
+  }
+
+  function renderBill(row, expanded) {
+    const items = (row.items || []).map(item => `<li><span>${esc(item.name)} × ${esc(item.quantity)}${item.note ? `<br><small>${esc(item.note)}</small>` : ''}</span><span>${money(cents(item.total))}</span></li>`).join('');
+    const payments = (row.payments || []).map(payment => `<li><span>${esc(labels[payment.method] || 'รับชำระ')} · ${esc(date(payment.paidAt))}</span><span>${money(cents(payment.amount))}</span></li>`).join('');
+    return `<details class="bill" data-bill="${esc(row.id)}"${expanded ? ' open' : ''}>
+      <summary class="bill-heading"><div><strong>บิล ${esc(row.orderNo)}</strong><small>${esc(date(row.orderedAt))}</small></div>
+        <div class="bill-amount"><small>${row.balance > 0 ? 'ค้างชำระ' : 'ชำระครบ'}</small><strong>${money(row.balance || row.total)}</strong></div><span class="chevron" aria-hidden="true">›</span></summary>
+      <div class="bill-body"><ul class="bill-lines">${items}</ul>${row.note ? `<p class="note">${esc(row.note)}</p>` : ''}
+        ${payments ? `<div class="payment-history"><strong>ประวัติรับชำระ</strong><ul class="bill-lines">${payments}</ul></div>` : ''}
+        <div class="bill-footer"><small>ยอดเซ็น ${money(row.total)}</small>${row.balance > 0 ? `<button type="button" class="primary-button" data-pay="${esc(row.id)}"${pending ? ' disabled' : ''}>รับชำระ</button>` : ''}</div>
+      </div></details>`;
+  }
+
+  function render() {
+    const open = new Set([...list.querySelectorAll('details[open]')].map(details => details.dataset.bill));
+    const total = rows.reduce((sum, row) => ({ balance: sum.balance + row.balance, paid: sum.paid + row.paid, sale: sum.sale + row.total }), { balance: 0, paid: 0, sale: 0 });
+    for (const [key, value] of Object.entries(total)) byId(`${key}-total`).textContent = money(value);
+    const groups = employeeGroups();
+    const names = groups.reduce((counts, group) => counts.set(group.name, (counts.get(group.name) || 0) + 1), new Map());
+    list.innerHTML = groups.map(group => {
+      const bills = group.bills.filter(row => filter === 'all' || (filter === 'open' ? row.balance > 0 : row.balance === 0));
+      if (!bills.length) return '';
+      return `<article class="employee"><header class="employee-header"><div><h2>${esc(group.name)}${names.get(group.name) > 1 ? ` <small>${esc(group.id)}</small>` : ''}</h2><small>ยอดเซ็นสะสม ${money(group.total)}</small></div>
+        <div class="em-balance"><small>ค้างชำระ</small><strong>${money(group.balance)}</strong></div></header>
+        <div class="bills">${bills.map(row => renderBill(row, open.has(row.id))).join('')}</div></article>`;
+    }).join('') || `<div class="list-empty">${filter === 'open' ? 'ไม่มียอดค้างชำระ' : filter === 'paid' ? 'ยังไม่มีบิลที่ชำระครบ' : 'ยังไม่มีรายการเซ็น'}</div>`;
+    byId('pending-box').hidden = !pending;
+    if (pending) byId('pending-order').textContent = pending.orderNo || 'เดิม';
+  }
+
+  function setBusy(busy) {
+    byId('reload').disabled = busy;
+    list.setAttribute('aria-busy', String(busy));
+  }
+
+  async function load() {
+    if (loading || submitting) return;
+    loading = true;
+    setBusy(true);
+    if (!rows.length) list.textContent = 'กำลังโหลดยอดเซ็น…';
+    show('error');
+    try {
+      const data = await rpc('grill_employee_tabs', {});
+      if (!Array.isArray(data)) throw new Error('invalid tabs response');
+      rows = data.map(row => ({ ...row, balance: cents(row.balance), paid: cents(row.paid), total: cents(row.total) }));
+      render();
+    } catch (error) {
+      rows = [];
+      list.replaceChildren();
+      for (const key of ['balance', 'paid', 'sale']) byId(`${key}-total`).textContent = '—';
+      show('error', errorMessage(error, 'โหลดยอดเซ็นไม่สำเร็จ กรุณาลองใหม่'));
+    } finally {
+      loading = false;
+      setBusy(false);
+    }
+  }
+
+  function displayPayment(row, retry = false) {
+    selected = row;
+    form.reset();
+    show('payment-error');
+    byId('bill-ref').textContent = [row.employeeName, row.employeeId, `บิล ${row.orderNo}`].filter(Boolean).join(' · ');
+    byId('bill-balance').textContent = retry ? 'ตรวจสอบรายการรับเงินที่ส่งไปแล้ว' : 'ยอดค้าง ' + money(row.balance);
+    fields[0].value = retry ? pending.amount : (row.balance / 100).toFixed(2);
+    fields[0].max = retry ? String(pending.amount) : String(row.balance / 100);
+    fields[1].value = retry ? pending.method : '';
+    fields.forEach(field => { field.disabled = retry; });
+    byId('record-payment').textContent = retry ? 'ตรวจสอบรายการเดิม' : 'ยืนยันรับเงิน';
+    if (!dialog.open) dialog.showModal();
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!selected || submitting || loading) return;
+    show('payment-error');
+    if (!pending) {
+      const amount = cents(fields[0].value);
+      if (!Number.isSafeInteger(amount) || amount <= 0 || amount > selected.balance || !Object.hasOwn(labels, fields[1].value)) {
+        show('payment-error', 'ตรวจสอบจำนวนเงินและช่องทางรับชำระ');
+        return;
+      }
+      if (!navigator.onLine) { show('payment-error', 'กรุณาเชื่อมต่ออินเทอร์เน็ต'); return; }
+      try {
+        writePending({ request_id: crypto.randomUUID(), tab_id: selected.id, amount: amount / 100, method: fields[1].value, orderNo: selected.orderNo, employeeName: selected.employeeName, employeeId: selected.employeeId });
+      } catch (_) {
+        show('payment-error', 'เบราว์เซอร์ไม่พร้อมบันทึกรายการ กรุณาเปิด BOY ใหม่');
+        return;
+      }
+    }
+    submitting = true;
+    fields.forEach(field => { field.disabled = true; });
+    byId('record-payment').disabled = byId('cancel-payment').disabled = true;
+    byId('record-payment').textContent = 'กำลังตรวจสอบ…';
+    const { orderNo, employeeName, employeeId, ...request } = pending;
+    try {
+      const result = await rpc('settle_grill_employee_tab', request);
+      if (!['saved', 'duplicate'].includes(result?.status) || result.balance == null || !Number.isFinite(Number(result.balance))) throw new Error('invalid payment response');
+      writePending(null);
+      dialog.close();
+      show('status', `บันทึกรับชำระบิล ${orderNo} แล้ว · ${cents(result.balance) === 0 ? 'ชำระครบ' : 'คงเหลือ ' + money(cents(result.balance))}`);
+    } catch (error) {
+      if ((error.status === 400 && ['22023', 'P0001', '23514'].includes(error.code)) || [401, 403, 404].includes(error.status)) {
+        writePending(null);
+        dialog.close();
+        show('status');
+        submitting = false;
+        await load();
+        show('error', errorMessage(error, 'รับชำระไม่สำเร็จ กรุณาตรวจยอดค้างล่าสุดแล้วลองใหม่'));
+        return;
+      }
+      displayPayment({ id: request.tab_id, orderNo, employeeName, employeeId }, true);
+      show('payment-error', 'ยังไม่ทราบผลรับชำระ กรุณาตรวจสอบรายการเดิม ไม่ต้องบันทึกซ้ำ');
+    } finally {
+      submitting = false;
+      byId('record-payment').disabled = byId('cancel-payment').disabled = false;
+    }
+    if (!pending) await load();
+    else render();
+  }
+
+  list.addEventListener('click', event => {
+    const button = event.target.closest('[data-pay]');
+    const row = rows.find(entry => entry.id === button?.dataset.pay);
+    if (row?.balance > 0 && !pending && !loading) displayPayment(row);
+  });
+  byId('filters').addEventListener('click', event => {
+    const clicked = event.target.closest('[data-filter]');
+    if (!clicked || loading) return;
+    filter = clicked.dataset.filter;
+    for (const button of byId('filters').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button === clicked));
+    if (byId('error').hidden) render();
+  });
+  byId('reload').onclick = load;
+  byId('resume').onclick = () => { if (pending) displayPayment(pending, true); };
+  byId('cancel-payment').onclick = () => dialog.close();
+  dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
+  form.addEventListener('submit', submit);
+  function start() {
+    const userId = window.BOY_AUTH_CONTEXT?.user?.id;
+    if (started || !userId || !window.BOY_AUTH_CLIENT) return;
+    started = true;
+    storageKey = 'boy-grill-tab-payment:' + userId;
+    pending = readPending();
+    if (pending) {
+      byId('pending-box').hidden = false;
+      byId('pending-order').textContent = pending.orderNo || 'เดิม';
+    }
+    load();
+  }
+  window.addEventListener('boy-auth-ready', start);
+  start();
+})();

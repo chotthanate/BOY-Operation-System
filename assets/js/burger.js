@@ -8,7 +8,7 @@
   const forceOnlineLogin = route.get("online") === "1";
   const requestedPage = route.get("page");
   const stockWorkPage = route.get("work") === "stock" && ["stock", "receipts"].includes(requestedPage) ? requestedPage : null;
-  const validNext = /^(index|expenses|stock|investments|reimbursements|tawana|bigc|bigc-v2|bigc-order|burger|dashboard|branch-dashboard|water-pos-admin|master-data)\.html(?:[?#].*)?$/;
+  const validNext = /^(index|expenses|stock|investments|reimbursements|grill-employee-tabs|tawana|bigc|bigc-v2|bigc-order|burger|dashboard|branch-dashboard|water-pos-admin|master-data)\.html(?:[?#].*)?$/;
   const branchApp = { branchCode: "BURGER", slug: "burger", name: "ร้านเบอร์เกอร์", mark: "BG", sourceSystem: "boy_burger_web", accent: "#ef6c4d", accentSoft: "#fff0e9", ...(window.BOY_BRANCH_CONFIG || {}) };
   const configured = Boolean(config.url && config.publishableKey && window.supabase);
   const client = configured ? window.supabase.createClient(config.url, config.publishableKey, {

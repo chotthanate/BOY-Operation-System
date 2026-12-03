@@ -12,7 +12,8 @@
   document.documentElement.appendChild(panel);
   document.querySelector('#boyAuthFallback')?.remove();
   const actions = panel.querySelector('div[hidden]');
-  panel.querySelector('a').href = 'burger.html?next=' + encodeURIComponent(location.pathname.split('/').pop() + location.search + location.hash);
+  const onlineLogin = document.body?.dataset.requireOnline === '1' ? 'online=1&' : '';
+  panel.querySelector('a').href = 'burger.html?' + onlineLogin + 'next=' + encodeURIComponent(location.pathname.split('/').pop() + location.search + location.hash);
   panel.querySelector('button').onclick = () => {if(window.BOY_AUTH_RETRY)window.BOY_AUTH_RETRY();else location.reload();};
   let finished = false;
   const failed = message => {
