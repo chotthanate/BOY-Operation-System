@@ -29,6 +29,8 @@ summary.bill-heading::-webkit-details-marker{display:none}.chevron{color:var(--m
 dialog{width:min(calc(100% - 28px),440px);max-height:calc(100% - 28px);color:var(--ink);border:1px solid var(--line);border-radius:15px;padding:16px;background:var(--paper)}
 dialog::backdrop{background:rgba(16,37,30,.5)}.payment-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.payment-fields label{min-width:0;display:grid;gap:4px}.payment-fields input,.payment-fields select{width:100%}
 .actions{justify-content:flex-end;margin-top:12px}.actions button{flex:1}
+.batch-tools,.select-bill{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0}
+.select-bill input,.batch-tools input{width:20px;height:20px;min-height:0;accent-color:var(--green)}
 .roster-tools{display:flex;justify-content:flex-end;margin:0 0 12px}
 .roster-search{display:grid;gap:4px;margin:12px 0 8px;color:var(--muted);font-size:14px}
 .roster-search input{width:100%}

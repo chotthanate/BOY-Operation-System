@@ -25,6 +25,7 @@
   let roster = null, rosterBusy = false;
   let pinEmployee = null;
   const rosterChanges = new Map();
+  const chosenBills = new Set();
 
   function show(id, message = '') {
     const element = byId(id);
@@ -50,8 +51,9 @@
   function readPending() {
     try {
       const saved = JSON.parse(sessionStorage.getItem(storageKey));
-      if (saved && uuid.test(saved.tab_id) && uuid.test(saved.request_id)
-        && Object.hasOwn(labels, saved.method) && Number.isSafeInteger(cents(saved.amount)) && cents(saved.amount) > 0) return saved;
+      const validLine = line => uuid.test(line.tab_id) && Number.isSafeInteger(cents(line.amount)) && cents(line.amount)>0;
+      if (saved && uuid.test(saved.request_id) && Object.hasOwn(labels, saved.method)
+        && (Array.isArray(saved.entries) ? saved.entries.length && saved.entries.every(validLine) : validLine(saved))) return saved;
     } catch (_) { /* New window or storage is unavailable. */ }
     return null;
   }
@@ -95,9 +97,13 @@
     list.innerHTML = groups.map(group => {
       const bills = group.bills.filter(row => filter === 'all' || (filter === 'open' ? row.balance > 0 : row.balance === 0));
       if (!bills.length) return '';
+      const openBills = bills.filter(row => row.balance > 0);
+      const chosen = openBills.filter(row => chosenBills.has(row.id));
       return `<article class="employee"><header class="employee-header"><div><h2>${esc(group.name)}${names.get(group.name) > 1 ? ` <small>${esc(group.id)}</small>` : ''}</h2><small>ยอดเซ็นสะสม ${money(group.total)}</small></div>
         <div class="em-balance"><small>ค้างชำระ</small><strong>${money(group.balance)}</strong></div></header>
-        <div class="bills">${bills.map(row => renderBill(row, open.has(row.id))).join('')}</div></article>`;
+        ${openBills.length ? `<div class="batch-tools"><label><input type="checkbox" data-all-bills="${esc(group.id)}"${chosen.length === openBills.length ? ' checked' : ''}> เลือกทุกบิลค้าง</label>
+          <button type="button" data-pay-batch="${esc(group.id)}"${chosen.length && !pending ? '' : ' disabled'}>รับชำระ ${chosen.length} บิล · ${money(chosen.reduce((sum,row) => sum+row.balance,0))}</button></div>` : ''}
+        <div class="bills">${bills.map(row => `<div>${row.balance > 0 ? `<label class="select-bill"><input type="checkbox" data-choose-bill="${esc(row.id)}"${chosenBills.has(row.id) ? ' checked' : ''}> เลือกบิล ${esc(row.orderNo)}</label>` : ''}${renderBill(row, open.has(row.id))}</div>`).join('')}</div></article>`;
     }).join('') || `<div class="list-empty">${filter === 'open' ? 'ไม่มียอดค้างชำระ' : filter === 'paid' ? 'ยังไม่มีบิลที่ชำระครบ' : 'ยังไม่มีรายการเซ็น'}</div>`;
     byId('pending-box').hidden = !pending;
     if (pending) byId('pending-order').textContent = pending.orderNo || 'เดิม';
@@ -155,7 +161,7 @@
     }
     rosterList.innerHTML = [...branches.values()].sort((left, right) => nameOrder.compare(left.title, right.title)).map(({ title, people }) => {
       return `<fieldset><legend>${esc(title)}</legend>${people.map(row =>
-        `<div class="roster-option"><label style="flex:1;min-width:0"><input type="checkbox" value="${esc(row.id)}"${(rosterChanges.get(row.id) ?? row.selected) ? ' checked' : ''}> <span>${esc(row.name)} <small>· ${esc(row.id)}</small></span></label><button type="button" data-pin="${esc(row.id)}">${row.pinRequired ? 'แก้ PIN' : 'ตั้ง PIN'}</button></div>`
+        `<div class="roster-option"><label style="flex:1;min-width:0"><input type="checkbox" value="${esc(row.id)}"${(rosterChanges.get(row.id) ?? row.selected) ? ' checked' : ''}> <span>${esc(row.name)} <small>· ${esc(row.id)}</small></span></label><button type="button" data-pin="${esc(row.id)}">${row.pinRequired ? 'แก้ไขรหัส' : 'ตั้ง PIN'}</button></div>`
       ).join('')}</fieldset>`;
     }).join('') || `<p class="list-empty">${term ? 'ไม่พบรายชื่อ' : 'ไม่มีพนักงานที่เปิดใช้งาน'}</p>`;
     updateRosterActions();
@@ -242,12 +248,15 @@
     selected = row;
     form.reset();
     show('payment-error');
-    byId('bill-ref').textContent = [row.employeeName, row.employeeId, `บิล ${row.orderNo}`].filter(Boolean).join(' · ');
+    const batch = Array.isArray(row.entries);
+    byId('bill-ref').textContent = [row.employeeName, row.employeeId, batch ? row.orderNo : `บิล ${row.orderNo}`].filter(Boolean).join(' · ');
     byId('bill-balance').textContent = retry ? 'ตรวจสอบรายการรับเงินที่ส่งไปแล้ว' : 'ยอดค้าง ' + money(row.balance);
     fields[0].value = retry ? pending.amount : (row.balance / 100).toFixed(2);
     fields[0].max = retry ? String(pending.amount) : String(row.balance / 100);
     fields[1].value = retry ? pending.method : '';
-    fields.forEach(field => { field.disabled = retry; });
+    byId('amount-field').hidden = batch;
+    fields[0].disabled = batch || retry;
+    fields[1].disabled = retry;
     byId('record-payment').textContent = retry ? 'ตรวจสอบรายการเดิม' : 'ยืนยันรับเงิน';
     if (!dialog.open) dialog.showModal();
   }
@@ -257,14 +266,14 @@
     if (!selected || submitting || loading) return;
     show('payment-error');
     if (!pending) {
-      const amount = cents(fields[0].value);
+      const amount = selected.entries ? selected.balance : cents(fields[0].value);
       if (!Number.isSafeInteger(amount) || amount <= 0 || amount > selected.balance || !Object.hasOwn(labels, fields[1].value)) {
         show('payment-error', 'ตรวจสอบจำนวนเงินและช่องทางรับชำระ');
         return;
       }
       if (!navigator.onLine) { show('payment-error', 'กรุณาเชื่อมต่ออินเทอร์เน็ต'); return; }
       try {
-        writePending({ request_id: crypto.randomUUID(), tab_id: selected.id, amount: amount / 100, method: fields[1].value, orderNo: selected.orderNo, employeeName: selected.employeeName, employeeId: selected.employeeId });
+        writePending({ request_id: crypto.randomUUID(), ...(selected.entries ? { entries: selected.entries } : { tab_id: selected.id, amount: amount / 100 }), method: fields[1].value, orderNo: selected.orderNo, employeeName: selected.employeeName, employeeId: selected.employeeId });
       } catch (_) {
         show('payment-error', 'เบราว์เซอร์ไม่พร้อมบันทึกรายการ กรุณาเปิด BOY ใหม่');
         return;
@@ -276,9 +285,10 @@
     byId('record-payment').textContent = 'กำลังตรวจสอบ…';
     const { orderNo, employeeName, employeeId, ...request } = pending;
     try {
-      const result = await rpc('settle_grill_employee_tab', request);
+      const result = await rpc(request.entries ? 'settle_grill_employee_tabs' : 'settle_grill_employee_tab', request);
       if (!['saved', 'duplicate'].includes(result?.status) || result.balance == null || !Number.isFinite(Number(result.balance))) throw new Error('invalid payment response');
       writePending(null);
+      for (const entry of request.entries || [request]) chosenBills.delete(entry.tab_id);
       dialog.close();
       show('status', `บันทึกรับชำระบิล ${orderNo} แล้ว · ${cents(result.balance) === 0 ? 'ชำระครบ' : 'คงเหลือ ' + money(cents(result.balance))}`);
     } catch (error) {
@@ -291,7 +301,7 @@
         show('error', errorMessage(error, 'รับชำระไม่สำเร็จ กรุณาตรวจยอดค้างล่าสุดแล้วลองใหม่'));
         return;
       }
-      displayPayment({ id: request.tab_id, orderNo, employeeName, employeeId }, true);
+      displayPayment(pending, true);
       show('payment-error', 'ยังไม่ทราบผลรับชำระ กรุณาตรวจสอบรายการเดิม ไม่ต้องบันทึกซ้ำ');
     } finally {
       submitting = false;
@@ -302,9 +312,29 @@
   }
 
   list.addEventListener('click', event => {
+    const batch = event.target.closest('[data-pay-batch]');
+    if (batch && !pending && !loading) {
+      const selectedRows = rows.filter(row => row.employeeId === batch.dataset.payBatch && chosenBills.has(row.id) && row.balance>0);
+      if (!selectedRows.length) return;
+      const first = selectedRows[0];
+      displayPayment({ employeeId:first.employeeId, employeeName:first.employeeName, orderNo:`${selectedRows.length} บิล`,
+        balance:selectedRows.reduce((sum,row) => sum+row.balance,0),
+        entries:selectedRows.map(row => ({ tab_id:row.id, amount:row.balance/100 })) });
+      return;
+    }
     const button = event.target.closest('[data-pay]');
     const row = rows.find(entry => entry.id === button?.dataset.pay);
     if (row?.balance > 0 && !pending && !loading) displayPayment(row);
+  });
+  list.addEventListener('change', event => {
+    const {chooseBill,allBills} = event.target.dataset;
+    if (!chooseBill && !allBills) return;
+    const ids = chooseBill ? [chooseBill] : rows.filter(row => row.employeeId === allBills && row.balance>0).map(row => row.id);
+    for (const id of ids) {
+      if (event.target.checked) chosenBills.add(id);
+      else chosenBills.delete(id);
+    }
+    render();
   });
   byId('filters').addEventListener('click', event => {
     const clicked = event.target.closest('[data-filter]');

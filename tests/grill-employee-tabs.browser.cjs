@@ -56,6 +56,14 @@ async function fixture(browser, width, authorized = true, companyRole = 'admin')
             employee.pinRequired = args.new_pin !== null;
             return { data: { pinRequired: employee.pinRequired } };
           }
+          if (name === 'settle_grill_employee_tabs') {
+            for (const item of args.entries) {
+              const bill = rows.find(entry => entry.id === item.tab_id);
+              bill.paid += item.amount;
+              bill.balance = 0;
+            }
+            return { data: { status:'saved',balance:0,count:args.entries.length } };
+          }
           const row = rows.find(entry => entry.id === args.tab_id);
           if (receipts.has(args.request_id)) return { data: { status: 'duplicate', balance: row.balance } };
           row.balance = Math.round((row.balance - args.amount) * 100) / 100;
@@ -136,7 +144,7 @@ async function fixture(browser, width, authorized = true, companyRole = 'admin')
       await pinButton.click();
       await page.locator('#employee-pin').fill('0123');
       await page.locator('#save-pin').click();
-      await page.waitForFunction(() => document.querySelector('[data-pin="EMP-BIGC"]').textContent === 'แก้ PIN');
+      await page.waitForFunction(() => document.querySelector('[data-pin="EMP-BIGC"]').textContent === 'แก้ไขรหัส');
       await pinButton.click();
       assert.equal(await page.locator('#employee-pin').inputValue(), '');
       await page.locator('#remove-pin').click();
@@ -177,8 +185,9 @@ async function fixture(browser, width, authorized = true, companyRole = 'admin')
       assert.equal(await page.locator('[data-pay]').count(), 0);
 
       await page.locator('[data-filter="open"]').click();
-      await page.locator('.bill-heading').first().click();
-      await page.locator('[data-pay]').first().click();
+      await page.locator('[data-all-bills="EMP-002"]').check();
+      await page.locator('[data-pay-batch="EMP-002"]').click();
+      assert.equal(await page.locator('#amount-field').isVisible(), false);
       await page.locator('#pay-method').selectOption('cash');
       await page.locator('#record-payment').click();
       await page.waitForFunction(() => document.querySelector('#list').textContent.includes('ไม่มียอดค้างชำระ'));
