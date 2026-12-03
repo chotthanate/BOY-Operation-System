@@ -21,9 +21,10 @@ async function fixture(browser, width, authorized = true, companyRole = 'admin')
     ];
     const receipts = new Map();
     const roster = [
-      { id: 'EMP-GRILL', name: 'หมูย่าง', branch: 'GRILL', selected: true },
-      { id: 'EMP-TAWANA', name: 'ทาวน่าหนึ่ง', branch: 'TAWANA', selected: false },
-      { id: 'EMP-OTHER', name: 'ทาวน่าสอง', branch: 'TAWANA', selected: false },
+      { id: 'EMP-GRILL', name: 'หมูย่าง', branch: 'GRILL', branchName: 'เนื้อย่าง', selected: true },
+      { id: 'EMP-TAWANA', name: 'ทาวน่าหนึ่ง', branch: 'TAWANA', branchName: 'ทาวน่า', selected: false },
+      { id: 'EMP-OTHER', name: 'ทาวน่าสอง', branch: 'TAWANA', branchName: 'ทาวน่า', selected: false },
+      { id: 'EMP-BIGC', name: 'สมใจ', branch: 'BIGC-CENTRAL-PATTAYA', branchName: 'บิ๊กซีพัทยากลาง', selected: false },
     ];
     const calls = [];
     window.fixture = { calls, rows };
@@ -112,16 +113,20 @@ async function fixture(browser, width, authorized = true, companyRole = 'admin')
       assert.equal(await page.locator('#roster-dialog').evaluate(el => el.scrollWidth > el.clientWidth), false);
       await page.locator('#roster-search').fill('EMP-TAWANA');
       await page.locator('[value="EMP-TAWANA"]').check();
+      await page.locator('#roster-search').fill('บิ๊กซี');
+      assert.equal(await page.locator('#roster-list legend').textContent(), 'บิ๊กซีพัทยากลาง');
+      await page.locator('[value="EMP-BIGC"]').check();
       await page.locator('#roster-search').fill('');
       await page.locator('[value="EMP-GRILL"]').uncheck();
-      assert.equal(await page.locator('#roster-count').textContent(), 'เลือกแล้ว 1 คน');
+      assert.equal(await page.locator('#roster-count').textContent(), 'เลือกแล้ว 2 คน');
       await page.locator('#save-roster').click();
       await page.locator('#roster-dialog').waitFor({ state: 'hidden' });
       assert.deepEqual(await page.evaluate(() => window.fixture.calls.find(call => call.name === 'save_grill_tab_employee_settings').args),
-        { enable_ids: ['EMP-TAWANA'], disable_ids: ['EMP-GRILL'] });
+        { enable_ids: ['EMP-TAWANA', 'EMP-BIGC'], disable_ids: ['EMP-GRILL'] });
       await page.locator('#edit-roster').click();
       assert.equal(await page.locator('[value="EMP-TAWANA"]').isChecked(), true);
       assert.equal(await page.locator('[value="EMP-OTHER"]').isChecked(), false);
+      assert.equal(await page.locator('[value="EMP-BIGC"]').isChecked(), true);
       await page.locator('#close-roster').click();
       assert.equal(await page.locator('#balance-total').textContent(), '฿105.25');
 

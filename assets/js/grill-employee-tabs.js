@@ -141,14 +141,18 @@
   function renderRoster() {
     if (!roster) return;
     const term = byId('roster-search').value.trim().toLocaleLowerCase('th-TH');
-    const matched = roster.filter(row => !term || `${row.name} ${row.id}`.toLocaleLowerCase('th-TH').includes(term));
-    rosterList.innerHTML = [['GRILL', 'ร้านเนื้อย่าง'], ['TAWANA', 'ทาวน่า']].map(([branch, title]) => {
-      const people = matched.filter(row => row.branch === branch);
-      if (!people.length && term) return '';
-      return `<fieldset><legend>${title}</legend>${people.length ? people.map(row =>
+    const branches = new Map();
+    for (const row of roster) {
+      const title = row.branchName || row.branch;
+      if (term && !`${row.name} ${row.id} ${title} ${row.branch}`.toLocaleLowerCase('th-TH').includes(term)) continue;
+      if (!branches.has(row.branch)) branches.set(row.branch, { title, people: [] });
+      branches.get(row.branch).people.push(row);
+    }
+    rosterList.innerHTML = [...branches.values()].sort((left, right) => nameOrder.compare(left.title, right.title)).map(({ title, people }) => {
+      return `<fieldset><legend>${esc(title)}</legend>${people.map(row =>
         `<label class="roster-option"><input type="checkbox" value="${esc(row.id)}"${(rosterChanges.get(row.id) ?? row.selected) ? ' checked' : ''}><span>${esc(row.name)} <small>· ${esc(row.id)}</small></span></label>`
-      ).join('') : '<p class="list-empty">ไม่มีพนักงานที่เปิดใช้งาน</p>'}</fieldset>`;
-    }).join('') || '<p class="list-empty">ไม่พบรายชื่อ</p>';
+      ).join('')}</fieldset>`;
+    }).join('') || `<p class="list-empty">${term ? 'ไม่พบรายชื่อ' : 'ไม่มีพนักงานที่เปิดใช้งาน'}</p>`;
     updateRosterActions();
   }
 
