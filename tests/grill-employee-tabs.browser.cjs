@@ -6,11 +6,11 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '..');
 const origin = 'http://localhost:4177';
 
-async function fixture(browser, width, authorized = true) {
+async function fixture(browser, width, authorized = true, companyRole = 'admin') {
   const page = await browser.newPage({ viewport: { width, height: 850 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.addInitScript(({ authorized }) => {
+  await page.addInitScript(({ authorized, companyRole }) => {
     const first = 'a28270ed-5c44-46b9-a8a8-5f6fb662882a';
     const second = '2717c8e7-36e1-497f-b815-c74b239b963d';
     const sameEmployee = 'c27cd50b-71ba-4dc1-a810-f22658991650';
@@ -20,10 +20,15 @@ async function fixture(browser, width, authorized = true) {
       { id: second, employeeId: 'EMP-002', employeeName: 'เอ', orderNo: 'T-3', orderedAt: '2026-12-01T11:00:00+07:00', total: 20, paid: 0, balance: 20, items: [{ name: 'ข้าวเหนียว', quantity: 2, total: 20 }], payments: [] },
     ];
     const receipts = new Map();
+    const roster = [
+      { id: 'EMP-GRILL', name: 'หมูย่าง', branch: 'GRILL', selected: true },
+      { id: 'EMP-TAWANA', name: 'ทาวน่าหนึ่ง', branch: 'TAWANA', selected: false },
+      { id: 'EMP-OTHER', name: 'ทาวน่าสอง', branch: 'TAWANA', selected: false },
+    ];
     const calls = [];
     window.fixture = { calls, rows };
     window.BOY_LOCAL_ACCESS = { hasAccess: () => true, session: () => ({ user: { id: 'local-owner' } }) };
-    const profile = { company_role: 'admin', active: true };
+    const profile = { company_role: companyRole, active: true };
     const client = {
       auth: { getSession: async () => ({ data: { session: authorized ? { user: { id: 'owner' } } : null } }) },
       schema: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profile }) }) }) }) }),
@@ -31,6 +36,20 @@ async function fixture(browser, width, authorized = true) {
         return { abortSignal: async () => {
           calls.push({ name, args });
           if (name === 'grill_employee_tabs') return { data: structuredClone(rows) };
+          if (name === 'grill_tab_employee_settings') {
+            if (window.fixture.failRoster) {
+              window.fixture.failRoster = false;
+              return { error: { message: 'offline fixture' }, status: 0 };
+            }
+            return { data: structuredClone(roster) };
+          }
+          if (name === 'save_grill_tab_employee_settings') {
+            for (const employee of roster) {
+              if (args.enable_ids.includes(employee.id)) employee.selected = true;
+              if (args.disable_ids.includes(employee.id)) employee.selected = false;
+            }
+            return { data: structuredClone(roster) };
+          }
           const row = rows.find(entry => entry.id === args.tab_id);
           if (receipts.has(args.request_id)) return { data: { status: 'duplicate', balance: row.balance } };
           row.balance = Math.round((row.balance - args.amount) * 100) / 100;
@@ -46,7 +65,7 @@ async function fixture(browser, width, authorized = true) {
       },
     };
     window.supabase = { createClient: () => client };
-  }, { authorized });
+  }, { authorized, companyRole });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -68,6 +87,11 @@ async function fixture(browser, width, authorized = true) {
     await locked.waitForURL('**/burger.html?online=1&next=grill-employee-tabs.html');
     assert.deepEqual(await locked.evaluate(() => window.fixture.calls), []);
     await locked.close();
+    const { page: manager } = await fixture(browser, 390, true, 'staff');
+    await manager.waitForFunction(() => document.querySelector('#balance-total').textContent === '฿105.25');
+    assert.equal(await manager.locator('#edit-roster').isVisible(), false);
+    assert.deepEqual(await manager.evaluate(() => window.fixture.calls.filter(call => call.name.includes('settings'))), []);
+    await manager.close();
     for (const width of [390, 1440]) {
       const { page, errors } = await fixture(browser, width);
       await page.waitForFunction(() => document.querySelector('#balance-total').textContent === '฿105.25');
@@ -80,6 +104,26 @@ async function fixture(browser, width, authorized = true) {
       assert.match(await page.locator('.bill-body').first().textContent(), /เนื้อย่าง & ข้าวเหนียว × 3/);
       assert.equal(await page.locator('.bill-body script').count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+
+      await page.evaluate(() => { window.fixture.failRoster = true; });
+      await page.locator('#edit-roster').click();
+      await page.locator('#reload-roster').click();
+      await page.locator('.roster-option').first().waitFor();
+      assert.equal(await page.locator('#roster-dialog').evaluate(el => el.scrollWidth > el.clientWidth), false);
+      await page.locator('#roster-search').fill('EMP-TAWANA');
+      await page.locator('[value="EMP-TAWANA"]').check();
+      await page.locator('#roster-search').fill('');
+      await page.locator('[value="EMP-GRILL"]').uncheck();
+      assert.equal(await page.locator('#roster-count').textContent(), 'เลือกแล้ว 1 คน');
+      await page.locator('#save-roster').click();
+      await page.locator('#roster-dialog').waitFor({ state: 'hidden' });
+      assert.deepEqual(await page.evaluate(() => window.fixture.calls.find(call => call.name === 'save_grill_tab_employee_settings').args),
+        { enable_ids: ['EMP-TAWANA'], disable_ids: ['EMP-GRILL'] });
+      await page.locator('#edit-roster').click();
+      assert.equal(await page.locator('[value="EMP-TAWANA"]').isChecked(), true);
+      assert.equal(await page.locator('[value="EMP-OTHER"]').isChecked(), false);
+      await page.locator('#close-roster').click();
+      assert.equal(await page.locator('#balance-total').textContent(), '฿105.25');
 
       await page.locator('[data-pay]').first().click();
       assert.equal(await page.locator('#pay-amount').inputValue(), '85.25');

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5faf7">
   <title>ยอดเซ็นพนักงาน | BOY Operation</title>
-  <link rel="stylesheet" href="assets/css/grill-employee-tabs.css?v=1">
+  <link rel="stylesheet" href="assets/css/grill-employee-tabs.css?v=2">
   <style id="boyAuthPendingStyle">html{visibility:hidden}</style>
 </head>
 <body data-require-online="1">
@@ -22,6 +22,9 @@
       <div class="stat"><small>ยอดรับชำระแล้ว</small><strong id="paid-total">—</strong></div>
       <div class="stat"><small>ยอดเซ็นรวม</small><strong id="sale-total">—</strong></div>
     </section>
+    <div id="roster-tools" class="roster-tools" hidden>
+      <button type="button" id="edit-roster">เลือกรายชื่อที่เซ็นได้</button>
+    </div>
     <div id="pending-box" class="pending" hidden>
       <p>ยังไม่ทราบผลการรับชำระบิล <strong id="pending-order"></strong></p>
       <button type="button" id="resume">ตรวจสอบรายการเดิม</button>
@@ -51,10 +54,24 @@
       </div>
     </form>
   </dialog>
+  <dialog id="roster-dialog" aria-labelledby="roster-title">
+    <form id="roster-form">
+      <h2 id="roster-title">รายชื่อที่เซ็นได้</h2>
+      <label class="roster-search">ค้นหาชื่อหรือรหัสพนักงาน<input type="search" id="roster-search" autocomplete="off"></label>
+      <div id="roster-list" class="roster-list" aria-busy="true"></div>
+      <p id="roster-error" role="alert" hidden></p>
+      <p id="roster-count" role="status"></p>
+      <div class="actions">
+        <button type="button" id="close-roster">ปิด</button>
+        <button type="button" id="reload-roster" hidden>ลองใหม่</button>
+        <button type="submit" id="save-roster" class="primary-button" disabled>บันทึกรายชื่อ</button>
+      </div>
+    </form>
+  </dialog>
   <script src="assets/vendor/supabase-2.119.2.js"></script>
   <script src="assets/js/boy-central-config.js?v=20261115-finance-1"></script>
   <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script>
-  <script src="assets/js/grill-employee-tabs.js?v=1"></script>
+  <script src="assets/js/grill-employee-tabs.js?v=2"></script>
   <script src="assets/js/boy-auth-guard.js?v=20261204-tabs1"></script>
 </body>
 </html>

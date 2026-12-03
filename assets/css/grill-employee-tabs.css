@@ -29,4 +29,14 @@ summary.bill-heading::-webkit-details-marker{display:none}.chevron{color:var(--m
 dialog{width:min(calc(100% - 28px),440px);max-height:calc(100% - 28px);color:var(--ink);border:1px solid var(--line);border-radius:15px;padding:16px;background:var(--paper)}
 dialog::backdrop{background:rgba(16,37,30,.5)}.payment-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.payment-fields label{min-width:0;display:grid;gap:4px}.payment-fields input,.payment-fields select{width:100%}
 .actions{justify-content:flex-end;margin-top:12px}.actions button{flex:1}
+.roster-tools{display:flex;justify-content:flex-end;margin:0 0 12px}
+.roster-search{display:grid;gap:4px;margin:12px 0 8px;color:var(--muted);font-size:14px}
+.roster-search input{width:100%}
+.roster-list{max-height:min(42vh,360px);overflow:auto;overscroll-behavior:contain}
+.roster-list fieldset{min-width:0;margin:0 0 10px;padding:0 8px;border:1px solid var(--line);border-radius:10px}
+.roster-list legend{font-weight:700;padding:0 5px}
+.roster-option{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;overflow-wrap:anywhere}
+.roster-option+.roster-option{border-top:1px solid var(--line)}
+.roster-option input{width:20px;height:20px;min-height:0;margin:0 2px;flex:none;accent-color:var(--green)}
+#roster-count{margin-top:10px;color:var(--muted)}#roster-error{color:var(--error);margin-top:8px}
 @media(max-width:450px){.summary{grid-template-columns:repeat(2,minmax(0,1fr))}.primary-stat{grid-column:1/-1}.employee-header{align-items:flex-start}}

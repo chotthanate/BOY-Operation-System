@@ -4,6 +4,8 @@
   const byId = id => document.getElementById(id);
   const list = byId('list');
   const dialog = byId('settle-dialog');
+  const rosterDialog = byId('roster-dialog');
+  const rosterList = byId('roster-list');
   const form = byId('settle-form');
   const fields = [byId('pay-amount'), byId('pay-method')];
   const labels = { cash: 'เงินสด', transfer: 'เงินโอน' };
@@ -20,6 +22,8 @@
   };
 
   let rows = [], filter = 'open', selected, pending, storageKey, loading = false, submitting = false, started = false;
+  let roster = null, rosterBusy = false;
+  const rosterChanges = new Map();
 
   function show(id, message = '') {
     const element = byId(id);
@@ -125,6 +129,78 @@
     }
   }
 
+  function updateRosterActions() {
+    byId('save-roster').disabled = rosterBusy || !rosterChanges.size;
+    byId('close-roster').disabled = rosterBusy;
+    byId('roster-search').disabled = rosterBusy || !roster;
+    for (const checkbox of rosterList.querySelectorAll('input')) checkbox.disabled = rosterBusy;
+    byId('roster-count').textContent = roster
+      ? `เลือกแล้ว ${roster.filter(row => rosterChanges.get(row.id) ?? row.selected).length} คน` : '';
+  }
+
+  function renderRoster() {
+    if (!roster) return;
+    const term = byId('roster-search').value.trim().toLocaleLowerCase('th-TH');
+    const matched = roster.filter(row => !term || `${row.name} ${row.id}`.toLocaleLowerCase('th-TH').includes(term));
+    rosterList.innerHTML = [['GRILL', 'ร้านเนื้อย่าง'], ['TAWANA', 'ทาวน่า']].map(([branch, title]) => {
+      const people = matched.filter(row => row.branch === branch);
+      if (!people.length && term) return '';
+      return `<fieldset><legend>${title}</legend>${people.length ? people.map(row =>
+        `<label class="roster-option"><input type="checkbox" value="${esc(row.id)}"${(rosterChanges.get(row.id) ?? row.selected) ? ' checked' : ''}><span>${esc(row.name)} <small>· ${esc(row.id)}</small></span></label>`
+      ).join('') : '<p class="list-empty">ไม่มีพนักงานที่เปิดใช้งาน</p>'}</fieldset>`;
+    }).join('') || '<p class="list-empty">ไม่พบรายชื่อ</p>';
+    updateRosterActions();
+  }
+
+  async function loadRoster() {
+    if (rosterBusy) return;
+    rosterBusy = true;
+    roster = null;
+    rosterChanges.clear();
+    rosterList.textContent = 'กำลังโหลดรายชื่อ…';
+    rosterList.setAttribute('aria-busy', 'true');
+    byId('reload-roster').hidden = true;
+    show('roster-error');
+    updateRosterActions();
+    try {
+      const data = await rpc('grill_tab_employee_settings', {});
+      if (!Array.isArray(data)) throw new Error('invalid roster response');
+      roster = data;
+    } catch (error) {
+      rosterList.replaceChildren();
+      byId('reload-roster').hidden = false;
+      show('roster-error', errorMessage(error, 'โหลดรายชื่อไม่สำเร็จ กรุณาลองใหม่'));
+    } finally {
+      rosterBusy = false;
+      rosterList.setAttribute('aria-busy', 'false');
+      renderRoster();
+      updateRosterActions();
+    }
+  }
+
+  async function saveRoster(event) {
+    event.preventDefault();
+    if (!roster || !rosterChanges.size || rosterBusy) return;
+    rosterBusy = true;
+    show('roster-error');
+    updateRosterActions();
+    const changes = [...rosterChanges];
+    try {
+      const saved = await rpc('save_grill_tab_employee_settings', {
+        enable_ids: changes.filter(([, checked]) => checked).map(([id]) => id),
+        disable_ids: changes.filter(([, checked]) => !checked).map(([id]) => id),
+      });
+      if (!Array.isArray(saved)) throw new Error('invalid roster response');
+      rosterDialog.close();
+      show('status', `บันทึกแล้ว · เลือกได้ที่ POS ${saved.filter(row => row.selected).length} คน`);
+    } catch (error) {
+      show('roster-error', errorMessage(error, 'บันทึกไม่สำเร็จ กรุณาลองใหม่'));
+    } finally {
+      rosterBusy = false;
+      updateRosterActions();
+    }
+  }
+
   function displayPayment(row, retry = false) {
     selected = row;
     form.reset();
@@ -205,10 +281,28 @@
   byId('cancel-payment').onclick = () => dialog.close();
   dialog.addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
   form.addEventListener('submit', submit);
+  byId('edit-roster').onclick = () => {
+    byId('roster-search').value = '';
+    rosterDialog.showModal();
+    loadRoster();
+  };
+  byId('close-roster').onclick = () => rosterDialog.close();
+  byId('reload-roster').onclick = loadRoster;
+  byId('roster-search').oninput = renderRoster;
+  rosterDialog.addEventListener('cancel', event => { if (rosterBusy) event.preventDefault(); });
+  byId('roster-form').addEventListener('submit', saveRoster);
+  rosterList.addEventListener('change', event => {
+    const row = roster?.find(entry => entry.id === event.target.value);
+    if (!row) return;
+    if (event.target.checked === row.selected) rosterChanges.delete(row.id);
+    else rosterChanges.set(row.id, event.target.checked);
+    updateRosterActions();
+  });
   function start() {
     const userId = window.BOY_AUTH_CONTEXT?.user?.id;
     if (started || !userId || !window.BOY_AUTH_CLIENT) return;
     started = true;
+    byId('roster-tools').hidden = window.BOY_AUTH_CONTEXT.profile?.company_role !== 'admin';
     storageKey = 'boy-grill-tab-payment:' + userId;
     pending = readPending();
     if (pending) {
