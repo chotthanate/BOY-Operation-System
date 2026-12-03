@@ -51,6 +51,11 @@ async function fixture(browser, width, authorized = true, companyRole = 'admin')
             }
             return { data: structuredClone(roster) };
           }
+          if (name === 'set_grill_tab_employee_pin') {
+            const employee = roster.find(row => row.id === args.target_employee);
+            employee.pinRequired = args.new_pin !== null;
+            return { data: { pinRequired: employee.pinRequired } };
+          }
           const row = rows.find(entry => entry.id === args.tab_id);
           if (receipts.has(args.request_id)) return { data: { status: 'duplicate', balance: row.balance } };
           row.balance = Math.round((row.balance - args.amount) * 100) / 100;
@@ -127,6 +132,15 @@ async function fixture(browser, width, authorized = true, companyRole = 'admin')
       assert.equal(await page.locator('[value="EMP-TAWANA"]').isChecked(), true);
       assert.equal(await page.locator('[value="EMP-OTHER"]').isChecked(), false);
       assert.equal(await page.locator('[value="EMP-BIGC"]').isChecked(), true);
+      const pinButton = page.locator('[data-pin="EMP-BIGC"]');
+      await pinButton.click();
+      await page.locator('#employee-pin').fill('0123');
+      await page.locator('#save-pin').click();
+      await page.waitForFunction(() => document.querySelector('[data-pin="EMP-BIGC"]').textContent === 'แก้ PIN');
+      await pinButton.click();
+      assert.equal(await page.locator('#employee-pin').inputValue(), '');
+      await page.locator('#remove-pin').click();
+      await page.waitForFunction(() => document.querySelector('[data-pin="EMP-BIGC"]').textContent === 'ตั้ง PIN');
       await page.locator('#close-roster').click();
       assert.equal(await page.locator('#balance-total').textContent(), '฿105.25');
 

@@ -23,6 +23,7 @@
 
   let rows = [], filter = 'open', selected, pending, storageKey, loading = false, submitting = false, started = false;
   let roster = null, rosterBusy = false;
+  let pinEmployee = null;
   const rosterChanges = new Map();
 
   function show(id, message = '') {
@@ -134,6 +135,10 @@
     byId('close-roster').disabled = rosterBusy;
     byId('roster-search').disabled = rosterBusy || !roster;
     for (const checkbox of rosterList.querySelectorAll('input')) checkbox.disabled = rosterBusy;
+    for (const button of rosterList.querySelectorAll('button')) button.disabled = rosterBusy;
+    byId('save-pin').disabled = rosterBusy;
+    byId('remove-pin').disabled = rosterBusy || !pinEmployee?.pinRequired;
+    byId('employee-pin').disabled = rosterBusy;
     byId('roster-count').textContent = roster
       ? `เลือกแล้ว ${roster.filter(row => rosterChanges.get(row.id) ?? row.selected).length} คน` : '';
   }
@@ -150,7 +155,7 @@
     }
     rosterList.innerHTML = [...branches.values()].sort((left, right) => nameOrder.compare(left.title, right.title)).map(({ title, people }) => {
       return `<fieldset><legend>${esc(title)}</legend>${people.map(row =>
-        `<label class="roster-option"><input type="checkbox" value="${esc(row.id)}"${(rosterChanges.get(row.id) ?? row.selected) ? ' checked' : ''}><span>${esc(row.name)} <small>· ${esc(row.id)}</small></span></label>`
+        `<div class="roster-option"><label style="flex:1;min-width:0"><input type="checkbox" value="${esc(row.id)}"${(rosterChanges.get(row.id) ?? row.selected) ? ' checked' : ''}> <span>${esc(row.name)} <small>· ${esc(row.id)}</small></span></label><button type="button" data-pin="${esc(row.id)}">${row.pinRequired ? 'แก้ PIN' : 'ตั้ง PIN'}</button></div>`
       ).join('')}</fieldset>`;
     }).join('') || `<p class="list-empty">${term ? 'ไม่พบรายชื่อ' : 'ไม่มีพนักงานที่เปิดใช้งาน'}</p>`;
     updateRosterActions();
@@ -160,6 +165,9 @@
     if (rosterBusy) return;
     rosterBusy = true;
     roster = null;
+    pinEmployee = null;
+    byId('pin-editor').hidden = true;
+    byId('employee-pin').value = '';
     rosterChanges.clear();
     rosterList.textContent = 'กำลังโหลดรายชื่อ…';
     rosterList.setAttribute('aria-busy', 'true');
@@ -202,6 +210,31 @@
     } finally {
       rosterBusy = false;
       updateRosterActions();
+    }
+  }
+
+  async function savePin(remove) {
+    if (!pinEmployee || rosterBusy) return;
+    const newPin = remove ? null : byId('employee-pin').value;
+    if (!remove && !/^[0-9]{4}$/.test(newPin)) {
+      show('roster-error', 'กรอก PIN เป็นตัวเลข 4 หลัก');
+      return;
+    }
+    rosterBusy = true;
+    show('roster-error');
+    updateRosterActions();
+    try {
+      const result = await rpc('set_grill_tab_employee_pin', { target_employee: pinEmployee.id, new_pin: newPin });
+      if (result?.pinRequired !== !remove) throw new Error('invalid PIN response');
+      pinEmployee.pinRequired = result.pinRequired;
+      byId('pin-editor').hidden = true;
+      show('status', remove ? 'เอา PIN ออกแล้ว' : 'บันทึก PIN แล้ว');
+    } catch (error) {
+      show('roster-error', errorMessage(error, 'บันทึก PIN ไม่สำเร็จ กรุณาลองใหม่'));
+    } finally {
+      byId('employee-pin').value = '';
+      rosterBusy = false;
+      renderRoster();
     }
   }
 
@@ -295,6 +328,21 @@
   byId('roster-search').oninput = renderRoster;
   rosterDialog.addEventListener('cancel', event => { if (rosterBusy) event.preventDefault(); });
   byId('roster-form').addEventListener('submit', saveRoster);
+  byId('save-pin').onclick = () => savePin(false);
+  byId('remove-pin').onclick = () => savePin(true);
+  rosterDialog.addEventListener('close', () => { byId('employee-pin').value = ''; });
+  rosterList.addEventListener('click', event => {
+    const id = event.target.closest('[data-pin]')?.dataset.pin;
+    if (!id || rosterBusy) return;
+    pinEmployee = roster?.find(row => row.id === id);
+    if (!pinEmployee) return;
+    show('roster-error');
+    byId('pin-employee').textContent = `PIN 4 หลัก · ${pinEmployee.name}`;
+    byId('pin-editor').hidden = false;
+    byId('employee-pin').value = '';
+    updateRosterActions();
+    byId('employee-pin').focus();
+  });
   rosterList.addEventListener('change', event => {
     const row = roster?.find(entry => entry.id === event.target.value);
     if (!row) return;

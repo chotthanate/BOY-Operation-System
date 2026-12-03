@@ -59,6 +59,13 @@
       <h2 id="roster-title">รายชื่อที่เซ็นได้</h2>
       <label class="roster-search">ค้นหาชื่อ รหัสพนักงาน หรือสาขา<input type="search" id="roster-search" autocomplete="off"></label>
       <div id="roster-list" class="roster-list" aria-busy="true"></div>
+      <section id="pin-editor" hidden>
+        <label class="roster-search"><span id="pin-employee"></span><input type="password" id="employee-pin" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+        <div class="actions">
+          <button type="button" id="save-pin">บันทึก PIN</button>
+          <button type="button" id="remove-pin">เอา PIN ออก</button>
+        </div>
+      </section>
       <p id="roster-error" role="alert" hidden></p>
       <p id="roster-count" role="status"></p>
       <div class="actions">
@@ -71,7 +78,7 @@
   <script src="assets/vendor/supabase-2.119.2.js"></script>
   <script src="assets/js/boy-central-config.js?v=20261115-finance-1"></script>
   <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script>
-  <script src="assets/js/grill-employee-tabs.js?v=3"></script>
+  <script src="assets/js/grill-employee-tabs.js?v=4"></script>
   <script src="assets/js/boy-auth-guard.js?v=20261204-tabs1"></script>
 </body>
 </html>
