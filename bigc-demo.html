@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#e5ab00">
   <title>BigC · โหมดทดลอง</title>
   <link rel="stylesheet" href="assets/css/store-chrome.css">
-  <link rel="stylesheet" href="assets/css/bigc-v2.css?v=20261201-order-catalog">
+  <link rel="stylesheet" href="assets/css/bigc-v2.css?v=20261204-workflow-sync">
   <style>
     .receive-measurements{display:grid;gap:6px;justify-items:end}.receive-measurement{display:grid;grid-template-columns:auto 94px;align-items:center;gap:6px}.receive-measurement span{font-size:10px;font-weight:800;color:var(--muted)}.receive-measurement input{width:94px;height:40px;border:1px solid #eadfae;border-radius:10px;padding:0 9px;text-align:right;font-weight:800}.receive-kind{display:inline-block;margin-right:5px;padding:2px 6px;border-radius:999px;background:#f1f3ef;color:var(--green);font-size:9px;font-weight:900}.cost-status{margin-top:4px!important;color:var(--accent-strong)!important}.cost-status.pending{color:var(--muted)!important}.edit-item-fields select{width:100%;min-height:46px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}@media(max-width:600px){.receive-row-inner{grid-template-columns:minmax(0,1fr) auto;align-items:start}.receive-measurement{grid-template-columns:1fr}.receive-measurement span{text-align:right}.receive-measurement input{width:90px}}
   </style>
@@ -74,12 +74,17 @@
         <div class="card-heading"><div><small>รายการประจำขึ้นให้อัตโนมัติ</small><h1>คืนของ</h1></div><button id="addReturnButton" class="text-button" type="button">+ เพิ่ม</button></div>
         <div id="returnList" class="item-list"></div>
       </article>
+      <div class="return-save-bar"><span id="returnSaveStatus" role="status"></span><button id="editSavedReturn" class="text-button" type="button" hidden>แก้ไขรายการที่บันทึก</button><button id="reviewReturnConflict" class="text-button" type="button" hidden>เก็บร่างและเปิดยอดล่าสุด</button></div>
       <button id="submitReturn" class="primary-action" type="button">บันทึกสรุปยอดและคืนของ</button>
     </section>
 
     <p id="pageNotice" class="page-notice" role="status"></p>
   </main>
   <div id="actionToast" class="action-toast hidden" role="status" aria-live="polite"></div>
+  <dialog id="returnResult" aria-labelledby="returnResultTitle" aria-describedby="returnResultMessage">
+    <h2 id="returnResultTitle"></h2><p id="returnResultMessage"></p>
+    <button id="closeReturnResult" class="primary-action" type="button" autofocus>ตกลง</button>
+  </dialog>
 
   <div id="pickerModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
     <div class="modal-sheet compact-sheet">
@@ -248,6 +253,6 @@
   <script src="assets/js/bigc-master-mapping.js?v=20261028-2"></script>
   <script src="assets/js/bigc-demo-catalog.js?v=20261124-brands1"></script>
   <script src="assets/js/bigc-demo-store.js?v=20261122-demo3"></script>
-  <script src="assets/js/bigc-v2.js?v=20261201-order-catalog"></script>
+  <script src="assets/js/bigc-v2.js?v=20261204-workflow-sync"></script>
 </body>
 </html>

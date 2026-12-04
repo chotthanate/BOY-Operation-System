@@ -1,7 +1,9 @@
 (() => {
   "use strict";
   const DEMO_MODE = document.body.dataset.demo === "true";
-  const BRANCH_CODE = new URLSearchParams(location.search).get('branch')==='BIGC-SOUTH-PATTAYA'?'BIGC-SOUTH-PATTAYA':'BIGC-CENTRAL-PATTAYA';
+  const REQUESTED_BRANCH = new URLSearchParams(location.search).get('branch');
+  const BRANCH_CODE = REQUESTED_BRANCH || 'BIGC-CENTRAL-PATTAYA';
+  const KNOWN_BRANCH = ['BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA'].includes(BRANCH_CODE);
   const SOUTH_BRANCH = BRANCH_CODE==='BIGC-SOUTH-PATTAYA';
   const STORAGE_PREFIX = DEMO_MODE ? (SOUTH_BRANCH?'boy-bigc-south-demo:':'boy-bigc-demo:') : (SOUTH_BRANCH?'boy-bigc-south-v2-':'boy-bigc-v2-');
   const DEMO_STORE = DEMO_MODE ? globalThis.BOYBigCDemo.createStore(localStorage, SOUTH_BRANCH ? {
@@ -9,11 +11,13 @@
     storageKey:'boy-bigc-south-demo:data',branch:{id:'demo-south',code:'DEMO-SOUTH',name:'BigC พัทยาใต้ · ทดลอง'}
   } : {branchCode: BRANCH_CODE}) : null;
   const workflowApi = { rpc(operation, arguments_ = {}) {
+    if (!KNOWN_BRANCH) return Promise.resolve({error: new Error("ไม่รู้จักสาขาในลิงก์นี้")});
     if (!SOUTH_BRANCH || operation==='get_master_catalog') return state.client.schema('boy_central').rpc(operation,arguments_);
     return state.client.schema('boy_central').rpc('bigc_branch_request',{target_branch_code:BRANCH_CODE,operation,arguments:arguments_});
   } };
   const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzgShPP4BpUUvDSs53esvJLru3CFAe1tM4LqdXE9rUzENbBNBFY3lPPqjVw6fnhgEKmGw/exec";
   const CLOUD_DRAFT_DELAY = 8000;
+  const WORKFLOW_REFRESH_INTERVAL = 30000;
   const SETTINGS_CACHE_KEY = STORAGE_PREFIX + "settings-cache";
   const SETTINGS_PENDING_KEY = STORAGE_PREFIX + "settings-pending";
   const STAFF_SORT_KEY = STORAGE_PREFIX + "staff-sort-v1";
@@ -35,6 +39,7 @@
     cloudTimer: 0, cloudDraftPromise: null, saving: false, started: false, authContext: null, access: null, sortSnapshot: null, mappingDirty: false, editingMasterCodes: [], settingsConflict: "",
     loadingPage: false, menuRefreshInFlight: false, lastMenuRefresh: 0,
     receiveRefresh: null, receiveQueueDate: "", lastReceiveRefresh: 0, receiveSeenRounds: new Set(), receiveQueueKeys: new Set(), receiveRefreshDeferred: false,
+    receiveRefreshKey: "", returnSaved: null, returnEditing: false, returnConflict: false, orderHistoryRefresh: null,
     fruitCostItems: [], fruitCostRules: [], fruitWeights: [], fruitYieldRows: [], masterItems: [], normalizedItemsByCode: new Map(), normalizedRowsByCode: new Map(), masterItemsByCode: new Map(), sharedStockVariants: new Map(), sharedStockTargets: new Map()
   };
 
@@ -53,7 +58,7 @@
       const order = JSON.parse(localStorage.getItem(draftKey("order", dates.order)) || "{}");
       const receive = JSON.parse(localStorage.getItem(draftKey("receive", dates.receive)) || "{}");
       const returned = JSON.parse(localStorage.getItem(draftKey("returns", dates.returns)) || "{}");
-      return { ...blankDraft(), dates, savedAt: Math.max(order.savedAt || 0, receive.savedAt || 0, returned.savedAt || 0), savedAtByType: { order: order.savedAt || 0, receive: receive.savedAt || 0, returns: returned.savedAt || 0 }, order: order.order || {}, receive: receive.receive || {}, returns: returned.returns || {}, revenue: returned.revenue || blankDraft().revenue };
+      return { ...blankDraft(), dates, savedAt: Math.max(order.savedAt || 0, receive.savedAt || 0, returned.savedAt || 0), savedAtByType: { order: order.savedAt || 0, receive: receive.savedAt || 0, returns: returned.savedAt || 0 }, order: order.order || {}, receive: receive.receive || {}, returns: returned.returns || {}, revenue: returned.revenue || blankDraft().revenue, returnRevision: returned.returnRevision };
     } catch (_) { return { ...blankDraft(), dates }; }
   }
   function currentDraft(type = state.activeTab === "close" ? "order" : state.activeTab === "return" ? "returns" : "receive") {
@@ -68,6 +73,7 @@
     if (type === "returns") {
       draft.returns = state.returns;
       draft.revenue = { cash: $("#cashAmount").value, transfer: $("#transferAmount").value, thai: $("#thaiAmount").value };
+      draft.returnRevision = state.returnDraftRevision ?? state.returnSaved?.revision ?? 0;
     }
     return draft;
   }
@@ -75,17 +81,19 @@
     return state.activeTab === "receive" ? $("#receiveDate").value : state.activeTab === "return" ? $("#returnDate").value : $("#orderDate").value;
   }
   function saveDraft() {
+    if (state.activeTab === "return") { state.returnEditing = true; renderRevenue(); }
     const draft = currentDraft();
     const savedAt = Date.now();
     localStorage.setItem(draftKey("order", draft.dates.order), JSON.stringify({ savedAt, order: state.order }));
     localStorage.setItem(draftKey("receive", draft.dates.receive), JSON.stringify({ savedAt, receive: state.receive }));
-    localStorage.setItem(draftKey("returns", draft.dates.returns), JSON.stringify({ savedAt, returns: state.returns, revenue: { cash: $("#cashAmount").value, transfer: $("#transferAmount").value, thai: $("#thaiAmount").value } }));
+    if (state.activeTab === "return") localStorage.setItem(draftKey("returns", draft.dates.returns), JSON.stringify({ savedAt, returns: state.returns, revenue: draft.revenue, returnRevision: draft.returnRevision }));
     setSync("บันทึกในเครื่องแล้ว", "pending");
     window.clearTimeout(state.cloudTimer);
     state.cloudTimer = window.setTimeout(() => { state.cloudDraftPromise = saveCloudDraft(draft); }, CLOUD_DRAFT_DELAY);
   }
   async function saveCloudDraft(draft = currentDraft()) {
     if (DEMO_MODE) return true;
+    if (draft.returns && state.returnSaved && !state.returnEditing) return true;
     if (!state.session) { setSync("ต้องเชื่อม Supabase", "error"); return false; }
     if (!navigator.onLine) { setSync("ออฟไลน์ · รอส่งข้อมูล", "pending"); return false; }
     const { error } = await workflowApi.rpc("save_bigc_v2_draft", { payload: draft });
@@ -107,6 +115,15 @@
     toast.className = `action-toast ${tone === "ok" ? "" : tone}`;
     window.clearTimeout(showActionToast.timer);
     showActionToast.timer = window.setTimeout(() => toast.classList.add("hidden"), 9000);
+  }
+  function showReturnResult(message, success) {
+    const dialog = $("#returnResult");
+    $("#returnResultTitle").textContent = success ? "บันทึกสำเร็จ" : "ยังยืนยันการบันทึกไม่ได้";
+    $("#returnResultMessage").textContent = message;
+    if (!dialog.open) dialog.showModal();
+  }
+  function assertWorkflowBranch(context) {
+    if (!DEMO_MODE && context?.branch?.code !== BRANCH_CODE) throw new Error("ข้อมูลที่โหลดไม่ตรงกับสาขานี้ กรุณาเปิดลิงก์สาขาใหม่");
   }
   function orderSubmissionKey(date) { return `${STORAGE_PREFIX}order-submission:${date}`; }
   function submissionIdFor(date, lines) {
@@ -352,6 +369,7 @@
           workflowApi.rpc("get_bigc_v2_receive_order_rounds", { target_date: date })
         ]);
         if (context.error) throw context.error;
+        assertWorkflowBranch(context.data);
         if (state.receiveRefresh !== request || state.loadingPage || state.saving
           || state.activeTab !== "receive" || $("#receiveDate").value !== date
           || context.data?.branch?.id !== state.branch.id) return false;
@@ -367,8 +385,21 @@
           if (!$("#pickerModal").classList.contains("hidden") && state.pickerTarget === "receive") renderPicker();
           throw rounds.error;
         }
-        state.receiveRounds = rounds.data || [];
-        seedReceiveFromRounds(state.receiveRounds, (context.data.workflows || []).filter(row => row.workflow_type === "receive"));
+        const nextRounds = rounds.data || [];
+        const receipts = (context.data.workflows || []).filter(row => row.workflow_type === "receive");
+        const refreshKey = JSON.stringify([date,nextRounds,receipts,context.data.settings?.version]);
+        if (!forPicker && refreshKey === state.receiveRefreshKey) {
+          state.lastReceiveRefresh = Date.now(); return true;
+        }
+        const history = await Promise.resolve().then(() => workflowApi.rpc("get_bigc_v2_receive_history", { target_date: date })).catch(error => ({error}));
+        if (state.receiveRefresh !== request || state.loadingPage || state.saving || state.activeTab !== "receive" || $("#receiveDate").value !== date) return false;
+        if (document.activeElement?.matches("#receiveList input, #receiveList select")) {
+          state.receiveRefreshDeferred = true; return false;
+        }
+        state.receiveHistory = history.error ? null : history.data || [];
+        state.receiveRounds = nextRounds;
+        if (!history.error) state.receiveRefreshKey = refreshKey;
+        seedReceiveFromRounds(state.receiveRounds, receipts);
         state.lastReceiveRefresh = Date.now();
         renderOrder(); renderReceive();
         if (!$("#pickerModal").classList.contains("hidden") && state.pickerTarget === "receive") renderPicker();
@@ -383,6 +414,25 @@
       }
     })();
     return request.promise;
+  }
+  async function refreshOrderHistory() {
+    if (DEMO_MODE || !state.session || !state.branch?.id || !navigator.onLine || state.loadingPage || state.saving || state.orderHistoryRefresh) return;
+    const request = (async () => {
+      try {
+        const {data,error} = await workflowApi.rpc("get_bigc_v2_order_history",{max_rows:30});
+        if (!error && !state.saving && !state.loadingPage && Array.isArray(data)
+          && JSON.stringify(state.orderHistory) !== JSON.stringify(data)) {
+          state.orderHistory = data; renderOrderHistory();
+        }
+      } catch (_) { /* Keep the existing history until the next refresh. */ }
+    })();
+    state.orderHistoryRefresh=request;
+    try { await request; } finally { if (state.orderHistoryRefresh===request) state.orderHistoryRefresh=null; }
+  }
+  function refreshVisibleWorkflow() {
+    if (document.visibilityState !== "visible") return;
+    if (state.activeTab === "receive") void refreshActiveReceive();
+    if (state.activeTab === "close") void refreshOrderHistory();
   }
 
   async function refreshPublishedStaffMenu() {
@@ -411,7 +461,7 @@
   async function loadPage() {
     if (DEMO_MODE) { loadDemoPage(); return true; }
     state.loadingPage = true;
-    state.receiveHistory = null; state.receiveRounds = null; state.orderHistory = null;
+    state.receiveHistory = null; state.receiveRounds = null; state.orderHistory = null; state.receiveRefreshKey = "";
     loading("กำลังโหลดข้อมูล"); notice("");
     try {
       await flushPendingSettings(true);
@@ -419,7 +469,7 @@
       const requests = {};
       Object.values(dates).forEach((date) => { if (!requests[date]) requests[date] = workflowApi.rpc("get_bigc_v2_context", { target_date: date }); });
       const resolved = Object.fromEntries(await Promise.all(Object.entries(requests).map(async ([date, request]) => {
-        const { data, error } = await request; if (error) throw error; return [date, data || {}];
+        const { data, error } = await request; if (error) throw error; assertWorkflowBranch(data); return [date, data];
       })));
       state.contexts = { order: resolved[dates.order], receive: resolved[dates.receive], returns: resolved[dates.returns] };
       state.context = state.activeTab === "receive" ? state.contexts.receive : state.activeTab === "return" ? state.contexts.returns : state.contexts.order;
@@ -443,12 +493,15 @@
       const orderCloud = state.contexts.order.draft || {};
       const receiveCloud = state.contexts.receive.draft || {};
       const returnCloud = state.contexts.returns.draft || {};
+      const useCloudReturn = returnCloud.returns && Number(returnCloud.savedAt || 0) > Number(localDraft.savedAtByType?.returns || 0);
       const draft = {
         ...blankDraft(), dates,
+        savedAtByType: { returns: useCloudReturn ? Number(returnCloud.savedAt || 0) : localDraft.savedAtByType?.returns || 0 },
         order: Number(orderCloud.savedAt || 0) > Number(localDraft.savedAtByType?.order || 0) ? orderCloud.order || {} : localDraft.order,
         receive: Number(receiveCloud.savedAt || 0) > Number(localDraft.savedAtByType?.receive || 0) ? receiveCloud.receive || {} : localDraft.receive,
-        returns: Number(returnCloud.savedAt || 0) > Number(localDraft.savedAtByType?.returns || 0) ? returnCloud.returns || {} : localDraft.returns,
-        revenue: Number(returnCloud.savedAt || 0) > Number(localDraft.savedAtByType?.returns || 0) ? returnCloud.revenue || blankDraft().revenue : localDraft.revenue
+        returns: useCloudReturn ? returnCloud.returns : localDraft.returns,
+        revenue: useCloudReturn ? returnCloud.revenue || blankDraft().revenue : localDraft.revenue,
+        returnRevision: useCloudReturn ? returnCloud.returnRevision : localDraft.returnRevision
       };
       hydrateDraft(draft);
       hydrateSubmitted([
@@ -486,6 +539,8 @@
   }
 
   function hydrateDraft(draft) {
+    state.returnDraftSavedAt = draft.savedAtByType?.returns || 0;
+    state.returnDraftRevision = draft.returnRevision;
     state.order = draft.order || {}; state.receive = draft.receive || {}; state.returns = draft.returns || {};
     renderDateDisplays();
     $("#cashAmount").value = draft.revenue?.cash || "";
@@ -496,13 +551,29 @@
     const close = workflows.find((row) => row.workflow_type === "close_order");
     const receive = workflows.find((row) => row.workflow_type === "receive");
     const returned = workflows.find((row) => row.workflow_type === "return");
-    if (returned) {
-      if (!Object.keys(state.returns).length) state.returns = Object.fromEntries((returned.lines || []).map((line) => [line.line_key, { ...line }]));
-      if (!$("#cashAmount").value && !$("#transferAmount").value && !$("#thaiAmount").value) {
-        $("#cashAmount").value = returned.cash_amount || ""; $("#transferAmount").value = returned.transfer_amount || ""; $("#thaiAmount").value = returned.thai_chuay_thai_amount || "";
-      }
+    state.returnSaved = returned?.status === "submitted" ? returned : null;
+    state.returnEditing = false;
+    state.returnConflict = false;
+    if (state.returnSaved) {
+      const canonical = [returned.cash_amount, returned.transfer_amount, returned.thai_chuay_thai_amount].map(number);
+      const draft = ["cashAmount","transferAmount","thaiAmount"].map(id => number($("#"+id).value));
+      // A newer draft may contain a deliberate correction; stale autosaves
+      // must not make the submitted values look unconfirmed again.
+      const timestamp = Date.parse(returned.submitted_at || returned.updated_at || "");
+      const hasDraft = state.returnDraftSavedAt > 0 &&
+        (state.returnDraftRevision != null || !Number.isFinite(timestamp) || state.returnDraftSavedAt > timestamp);
+      state.returnEditing = hasDraft && (hasReturnRevenue() && draft.some((v,i)=>v!==canonical[i])
+        || returnsSignature(Object.values(state.returns)) !== returnsSignature(returned.lines || []));
+      state.returnConflict = state.returnEditing && state.returnDraftRevision != null && Number(state.returnDraftRevision)!==Number(returned.revision);
+    }
+    if (returned && !state.returnEditing) {
+      state.returns = Object.fromEntries((returned.lines || []).map((line) => [line.line_key, { ...line }]));
+      $("#cashAmount").value = returned.cash_amount ?? ""; $("#transferAmount").value = returned.transfer_amount ?? ""; $("#thaiAmount").value = returned.thai_chuay_thai_amount ?? "";
     }
     return { close: Boolean(close), receive: Boolean(receive), returned: Boolean(returned) };
+  }
+  function returnsSignature(lines) {
+    return JSON.stringify(lines.filter(line=>number(line.quantity)>0).map(line=>[line.line_key,number(line.quantity)]).sort(([a],[b])=>a.localeCompare(b)));
   }
   function newReceiptKey() { return `receipt-${crypto.randomUUID()}`; }
   function seedReceiveFromPrevious(previous, receivedWorkflows = []) {
@@ -682,6 +753,15 @@
   function renderAll() { renderDateDisplays(); renderRevenue(); renderOrder(); renderOrderHistory(); renderReceive(); renderReturns(); updateCartBar(); }
   function renderRevenue() {
     $("#revenueTotal").textContent = money(number($("#cashAmount").value) + number($("#transferAmount").value) + number($("#thaiAmount").value));
+    const saved = !!state.returnSaved && !state.returnEditing;
+    for (const id of ["cashAmount","transferAmount","thaiAmount"]) $("#"+id).readOnly = saved;
+    $("#returnList").inert = saved;
+    $("#addReturnButton").disabled = saved;
+    const time = state.returnSaved?.submitted_at ? new Date(state.returnSaved.submitted_at).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit"}) : "";
+    $("#returnSaveStatus").textContent = state.returnConflict ? "ยอดถูกแก้จากอีกเครื่อง" : state.returnSaved ? state.returnEditing ? "ยังไม่ได้บันทึกการแก้ไข" : "บันทึกแล้ว"+(time?" · "+time+" น.":"") : "ยังไม่ได้บันทึก";
+    $("#editSavedReturn").hidden = !saved;
+    $("#reviewReturnConflict").hidden = !state.returnConflict;
+    $("#submitReturn").disabled = state.saving || saved || state.returnConflict;
   }
   function groupedMenu(search = "") {
     const query = search.trim().toLowerCase();
@@ -794,7 +874,8 @@
     $("#orderHistoryContent").innerHTML = rows.length ? rows.map((order) => {
       const time = order.submitted_at ? new Date(order.submitted_at).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" }) : "";
       const count = (order.lines || []).filter((line) => number(line.quantity) > 0).length;
-      return `<div class="order-history-row"><span>${escapeHtml(formatThaiDate(order.business_date))}<small>${count} รายการ${time ? ` · ${escapeHtml(time)} น.` : ""}</small></span><button type="button" data-copy-order="${escapeHtml(order.id)}">คัดลอกซ้ำ</button></div>`;
+      const receiveDay = order.submitted_at ? receiveDateForOrder(order.business_date,new Date(order.submitted_at)) : nextBusinessDate(order.business_date);
+      return `<div class="order-history-row"><span>${escapeHtml(formatThaiDate(order.business_date))}<small>${count} รายการ${time ? ` · ${escapeHtml(time)} น.` : ""} · วันที่รับ ${escapeHtml(formatThaiDate(receiveDay))}</small></span><button type="button" data-copy-order="${escapeHtml(order.id)}">คัดลอกซ้ำ</button></div>`;
     }).join("") : '<p class="page-notice">ยังไม่มีประวัติการสั่งของ</p>';
     $$('[data-copy-order]').forEach((button) => { button.onclick = async () => {
       const order = rows.find((row) => row.id === button.dataset.copyOrder);
@@ -876,11 +957,11 @@
     value.setUTCDate(value.getUTCDate() + 1);
     return value.toISOString().slice(0, 10);
   }
-  function receiveDateForOrder(orderDate) {
+  function receiveDateForOrder(orderDate, submittedAt = new Date()) {
     const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit",
       hour: "2-digit", hourCycle: "h23"
-    }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+    }).formatToParts(submittedAt).map((part) => [part.type, part.value]));
     const localDate = `${parts.year}-${parts.month}-${parts.day}`;
     const nextMorning = Number(parts.hour) < 6 ? localDate : nextBusinessDate(localDate);
     const planned = nextBusinessDate(orderDate);
@@ -1008,6 +1089,9 @@
 
   async function submitWorkflow(type, { reload = true, deferMirror = false } = {}) {
     if (state.saving) return false;
+    if (!DEMO_MODE && (!state.session || state.branch?.code !== BRANCH_CODE)) {
+      notice("ยังยืนยันสาขาไม่ได้ กรุณาเชื่อมต่อและอัปเดตข้อมูลก่อนบันทึก",true); return false;
+    }
     if (type === "receive") {
       const empty = Object.entries(state.receive).find(([key, line]) => line.checked && isVisibleReceiveLine(key, line)
         && !needsActualWeight(findMenu(key, line)) && !number(line.quantity));
@@ -1016,6 +1100,10 @@
     const lines = linesFor(type);
     if (type === "close_order" && !lines.length) { notice("ยังไม่มีรายการสั่งของ", true); return false; }
     if (type === "receive" && !lines.length) { notice("กรุณาเช็กรายการที่ได้รับอย่างน้อย 1 รายการ", true); return false; }
+    if (type === "return" && state.returnSaved && !state.returnEditing) { notice("รายการวันนี้บันทึกแล้ว",true);return false; }
+    if (type === "return" && hasReturnRevenue() && ["cashAmount","transferAmount","thaiAmount"].some(id=>!$("#"+id).validity.valid)) {
+      notice("ตรวจยอดเงินให้เป็นตัวเลขไม่ติดลบและมีทศนิยมไม่เกิน 2 ตำแหน่ง",true);return false;
+    }
     if (type === "receive") {
       const invalidPiece = lines.find((line) => isPieceEstimatedFruit(findMenu(line.line_key, line)) && !Number.isInteger(Number(line.quantity)));
       if (invalidPiece) { notice(`จำนวนลูกของ ${invalidPiece.item_name} ต้องเป็นจำนวนเต็ม`, true); return false; }
@@ -1051,9 +1139,11 @@
       lines
     };
     if (type === "close_order") payload.submission_id = submissionIdFor(payload.business_date, lines);
+    if (type === "return") payload.expected_return_revision = state.returnDraftRevision ?? state.returnSaved?.revision ?? 0;
     state.saving = true; loading("กำลังบันทึกลงฐานข้อมูล"); notice("");
+    if (type === "return") renderRevenue();
     try {
-      if (type === "close_order") {
+      if (type === "close_order" || type === "return") {
         window.clearTimeout(state.cloudTimer);
         if (state.cloudDraftPromise) try { await state.cloudDraftPromise; } catch (_) { /* online order can still be saved */ }
       }
@@ -1071,7 +1161,15 @@
         saveDraft();
         $("#receiveSourceLabel").textContent = Object.keys(state.receive).length ? "รายการรอรับ" : "รับรายการครบแล้ว · เพิ่มรายการระหว่างวันได้";
         renderReceive();
-      } else if (type !== "close_order") saveDraft();
+      } else if (type === "return") {
+        state.returnSaved = {...payload,status:"submitted",submitted_at:new Date().toISOString(),revision:(state.returnSaved?.revision||0)+1};
+        state.returnEditing = false;
+        state.returnConflict = false;
+        state.returnDraftRevision = undefined;
+        // Only clear this confirmed day's local draft, not the other tabs' work.
+        try { localStorage.removeItem(draftKey("returns",payload.business_date)); } catch (_) {}
+        renderRevenue();
+      }
       let mirrorSynced = DEMO_MODE;
       setSync("บันทึกฐานข้อมูลแล้ว", "ok");
       if (DEMO_MODE) {
@@ -1090,15 +1188,32 @@
         try { await workflowApi.rpc("mark_bigc_v2_sheet_sync", { target_workflow_id: data.workflow_id, sync_status: "error", sync_error: String(sheetError.message || sheetError).slice(0, 400) }); } catch (_) { /* database save remains valid */ }
         setSync("รอส่ง Google Sheets", "pending"); notice("ข้อมูลอยู่ในฐานข้อมูลแล้ว แต่สำเนา Google Sheets ยังรอส่ง", false);
       }
-      if (reload) await loadPage();
+      if (reload && type !== "return") await loadPage();
+      if (type === "return") {
+        // A refresh failure does not undo a confirmed save.
+        try {
+          const {data:context,error:readError}=DEMO_MODE ? {data:DEMO_STORE.context(payload.business_date)}
+            : await workflowApi.rpc("get_bigc_v2_context",{target_date:payload.business_date});
+          if (readError) throw readError;
+          assertWorkflowBranch(context);
+          const row=(context?.workflows||[]).find(w=>w.workflow_type==="return");
+          if (row && $("#returnDate").value===payload.business_date) {
+            state.returnDraftSavedAt=0;
+            state.contexts.returns=context;
+            hydrateSubmitted([{...row,status:"submitted"}]);seedDefaultReturns();renderReturns();
+          }
+        } catch (_) { /* Keep the confirmed values when only the read failed. */ }
+      }
+      if (type === "receive") { state.receiveWasDuplicate = data?.duplicate===true; return true; }
       return type === "close_order" ? { workflowId: data.workflow_id,
         submissionId: payload.submission_id, businessDate: payload.business_date, lines,
         mirrorPayload: data.mirror_payload || payload, serverMirror: state.context?.server_mirror === true, mirrorSynced } : true;
     } catch (error) {
       if (type === "close_order") saveDraft();
+      if (type === "return" && /ถูกแก้จากอีกเครื่อง/.test(error.message || "")) state.returnConflict = true;
       setSync("บันทึกไม่สำเร็จ", "error"); notice(error.message, true); return false;
     }
-    finally { state.saving = false; loading("", false); }
+    finally { state.saving = false; loading("", false); if (type === "return") renderRevenue(); }
   }
 
   async function mirrorSavedOrder(saved, { copied = true } = {}) {
@@ -1138,6 +1253,8 @@
       workflowApi.rpc("get_bigc_v2_order_history", { max_rows: 30 })
     ]);
     if (contextResult.error || roundsResult.error) throw contextResult.error || roundsResult.error;
+    assertWorkflowBranch(contextResult.data);
+    if ($("#receiveDate").value !== receiveDate || state.activeTab !== "receive") return true;
     state.contexts.receive = contextResult.data || {};
     state.context = state.contexts.receive;
     state.receiveRounds = roundsResult.data || [];
@@ -1775,7 +1892,7 @@
     $$(".workflow-tabs button").forEach((row) => row.classList.toggle("active", row.dataset.tab === tab));
     $$(".workflow-panel").forEach((panel) => panel.classList.toggle("active", panel.id === `panel-${tab}`));
     updateCartBar();
-    if (tab === "close") refreshPublishedStaffMenu();
+    if (tab === "close") { refreshPublishedStaffMenu(); void refreshOrderHistory(); }
     if (tab === "receive") void refreshActiveReceive();
   }
   function initializePersonalSettings() {
@@ -1858,11 +1975,29 @@
     $("#logoutSettingsButton").onclick = logoutFromSettings;
     $$(".workflow-tabs button").forEach((button) => { button.onclick = () => selectWorkflowTab(button.dataset.tab); });
     ["cashAmount", "transferAmount", "thaiAmount"].forEach((id) => { $("#" + id).oninput = () => { renderRevenue(); saveDraft(); }; });
+    $("#editSavedReturn").onclick = () => { state.returnEditing = true; renderRevenue(); if (hasReturnRevenue()) $("#cashAmount").focus(); };
+    $("#reviewReturnConflict").onclick = async () => {
+      try {
+        const draft = currentDraft("returns"), date = draft.business_date;
+        localStorage.setItem(draftKey("returns-backup",date)+":"+Date.now(),JSON.stringify(draft));
+        const {data,error} = await workflowApi.rpc("get_bigc_v2_context",{target_date:date});
+        if (error) throw error;
+        assertWorkflowBranch(data);
+        if ($("#returnDate").value!==date || state.saving) return;
+        const latest = (data.workflows || []).find(row=>row.workflow_type==="return" && row.status==="submitted");
+        if (!latest) throw new Error("ยังไม่พบสรุปยอดล่าสุด");
+        localStorage.removeItem(draftKey("returns",date));
+        state.returnDraftRevision=undefined;state.returnDraftSavedAt=0;
+        hydrateSubmitted([latest]);seedDefaultReturns();renderRevenue();renderReturns();
+        showActionToast("เปิดยอดล่าสุดแล้ว · เก็บสำเนาร่างเดิมไว้ในเครื่อง");
+      } catch (error) { showReturnResult(error.message,false); }
+    };
+    $("#closeReturnResult").onclick = () => $("#returnResult").close();
     $("#orderSearch").oninput = renderOrder; $("#pickerSearch").oninput = renderPicker; $("#settingsSearch").oninput = renderSettings;
     ["orderDate", "receiveDate", "returnDate"].forEach((id) => { $("#" + id).onchange = () => {
       if (id === "orderDate") state.order = {};
       if (id === "receiveDate") state.receive = {};
-      if (id === "returnDate") { state.returns = {}; $("#cashAmount").value = ""; $("#transferAmount").value = ""; $("#thaiAmount").value = ""; }
+      if (id === "returnDate") { state.returnSaved = null; state.returnEditing = false; state.returnConflict = false; state.returns = {}; $("#cashAmount").value = ""; $("#transferAmount").value = ""; $("#thaiAmount").value = ""; }
       renderDateDisplays(); const local = readLocalDraft(); hydrateDraft(local); loadPage();
     }; });
     $("#receiveList").addEventListener("focusout", () => {
@@ -1876,9 +2011,17 @@
       if (state.saving) { showActionToast("กำลังบันทึก กรุณารอสักครู่", "warning"); return; }
       try {
         const saved = await submitWorkflow("receive");
-        showActionToast(saved ? (DEMO_MODE ? "บันทึกรับของทดลองแล้ว" : "บันทึกรับของแล้ว") : ($("#pageNotice").textContent || "ยังบันทึกไม่ได้ กรุณาตรวจรายการ"), saved ? "ok" : "error");
+        showActionToast(saved ? (state.receiveWasDuplicate ? "รายการนี้รับไว้แล้วในสาขานี้ · ไม่มีการเพิ่มยอดซ้ำ"
+          : DEMO_MODE ? "บันทึกรับของทดลองแล้ว" : "บันทึกรับของแล้ว") : ($("#pageNotice").textContent || "ยังบันทึกไม่ได้ กรุณาตรวจรายการ"), saved && state.receiveWasDuplicate ? "warning" : saved ? "ok" : "error");
       } catch (error) { showActionToast("บันทึกไม่สำเร็จ: " + error.message, "error"); }
-    }; $("#submitReturn").onclick = () => submitWorkflow("return");
+    }; $("#submitReturn").onclick = async () => {
+      if (state.saving) return;
+      const date = $("#returnDate").value;
+      if (!date) return showReturnResult("เลือกวันที่ก่อนบันทึก",false);
+      const saved = await submitWorkflow("return");
+      showReturnResult(saved ? (hasReturnRevenue() ? "บันทึกสรุปยอดและคืนของวันที่ " : "บันทึกคืนของวันที่ ") + formatThaiDate(date)
+        : ($("#pageNotice").textContent || "กรุณาตรวจข้อมูลแล้วลองอีกครั้ง"), !!saved);
+    };
     $("#openOrderSummary").onclick = openOrderSummary;
     $("#saveAndCopyOrder").onclick = async () => {
       const button = $("#saveAndCopyOrder"); if (button.disabled) return;
@@ -1982,12 +2125,12 @@
       if (button.dataset.closeModal === "sortModal" && state.sortSnapshot) { state.menu = state.sortSnapshot; state.sortSnapshot = null; renderAll(); }
     }; });
     $$('[data-clear]').forEach((button) => { button.onclick = () => { if (confirm("ล้างรายการสั่งของทั้งหมด?")) clearOrder(); }; });
-    window.addEventListener("online", async () => { await flushPendingSettings(); saveCloudDraft(); refreshPublishedStaffMenu(); });
-    window.addEventListener("focus", () => { if (state.activeTab === "receive") void refreshActiveReceive(); else refreshPublishedStaffMenu(); });
+    window.setInterval(refreshVisibleWorkflow, WORKFLOW_REFRESH_INTERVAL);
+    window.addEventListener("online", async () => { refreshVisibleWorkflow(); await flushPendingSettings(); saveCloudDraft(); refreshPublishedStaffMenu(); });
+    window.addEventListener("focus", () => { refreshVisibleWorkflow(); if (state.activeTab !== "receive") refreshPublishedStaffMenu(); });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveCloudDraft();
-      else if (state.activeTab === "receive") void refreshActiveReceive();
-      else refreshPublishedStaffMenu();
+      else { refreshVisibleWorkflow(); if(state.activeTab !== "receive") refreshPublishedStaffMenu(); }
     });
   }
 
@@ -2026,7 +2169,7 @@
     hydrateDraft(readLocalDraft());
     hydrateSubmitted([
       ...state.contexts.order.workflows.filter(w=>w.workflow_type==="close_order"),
-      ...state.contexts.returns.workflows.filter(w=>w.workflow_type==="return")
+      ...state.contexts.returns.workflows.filter(w=>w.workflow_type==="return").map(w=>({...w,status:"submitted"}))
     ]);
     state.receiveRounds = DEMO_STORE.receiveOrderRounds($("#receiveDate").value);
     seedReceiveFromRounds(state.receiveRounds,state.contexts.receive.workflows.filter(w=>w.workflow_type==="receive"));

@@ -26,7 +26,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       }
       await page.evaluate(() => { document.querySelector('#boyAuthPendingStyle')?.remove(); document.querySelector('#boyAuthFallback')?.remove(); });
       await page.addScriptTag({ content: read('assets/js/bigc-master-mapping.js') });
-      await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu,refreshActiveReceive,staffLink,openPicker,renderOrderSummary,renderReceive,applyAccessMode,lineFromMenu,linesFor};saveDraft=()=>{};})();') });
+      await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu,refreshActiveReceive,refreshVisibleWorkflow,staffLink,openPicker,renderOrderSummary,renderReceive,applyAccessMode,lineFromMenu,linesFor,bindStaticEvents,selectWorkflowTab};saveDraft=()=>{};})();') });
       const copied = new URL(await page.evaluate(()=>qa.staffLink()));
       assert.equal(copied.searchParams.get('view'),'staff');
       assert.equal(copied.searchParams.get('branch'),branch.includes('SOUTH')?branch:null);
@@ -133,6 +133,55 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       assert.match(await page.locator('[data-pick="snack"]').innerText(),/เพิ่มในร่างแล้ว/);
       await page.locator('[data-pick="snack"]').click();
       assert.equal(await page.locator('[data-swipe-key="snack"]').count(),1);
+      await page.evaluate(code=>{
+        const {state}=qa;
+        state.session={user:{id:'staff-on-second-device'}};
+        state.access={canManage:false};
+        const previous=state.receiveRounds;
+        const context={branch:state.branch,settings:{version:5,menu_config:state.menu},workflows:[],server_mirror:true};
+        window.receiptLists=previous;
+        window.savedRecord=null;window.failReturn=true;window.returnCalls=0;
+        state.contexts.returns=context;state.context=context;
+        state.client={schema:()=>({async rpc(name,args){
+          const op=code.includes('SOUTH')?args.operation:name;
+          if(code.includes('SOUTH') && args.target_branch_code!==code)throw Error('incorrect branch');
+          if(op==='get_bigc_v2_context')return {data:{...context,workflows:window.savedRecord?[window.savedRecord]:[]}};
+          if(op==='get_bigc_v2_receive_order_rounds')return {data:window.receiptLists};
+          if(op==='get_bigc_v2_receive_history')return {data:[]};
+          if(op==='get_bigc_v2_order_history')return {data:window.receiptLists};
+          if(op==='save_bigc_v2_workflow'){
+            window.returnCalls++;
+            if(window.failReturn)return {error:Error('เครือข่ายไม่พร้อม')};
+            const payload=(args.arguments||args).payload;
+            window.savedRecord={...payload,revision:1,status:'submitted',submitted_at:'2026-11-29T03:04:00Z'};
+            return {data:{status:'saved'}};
+          }
+          throw Error(op);
+        }})};
+        document.querySelector('#pickerModal').classList.add('hidden');
+        qa.bindStaticEvents();
+        window.receiptLists=[...previous,{id:'second-device',workflow_id:'wf',business_date:'2026-11-28',lines:[qa.lineFromMenu(state.menu[0],1)]}];
+        qa.selectWorkflowTab('receive');
+        state.lastReceiveRefresh=0;qa.refreshVisibleWorkflow();
+      },branch);
+      await page.locator('[data-receive-round="second-device"]').waitFor();
+      assert.equal(await page.locator('input[data-qty-target="receive"][data-key="snack"]').inputValue(),'2');
+      await page.getByRole('button',{name:/สรุปยอด\/คืนของ|คืนของ/}).filter({has:page.locator('.workflow-tab-label')}).click();
+      if(branch.includes('CENTRAL'))await page.locator('#cashAmount').fill('345.25');
+      await page.locator('#submitReturn').click();
+      assert.match(await page.locator('#returnResultMessage').innerText(),/เครือข่ายไม่พร้อม/);
+      await page.locator('#closeReturnResult').click();
+      if(branch.includes('CENTRAL'))assert.equal(await page.locator('#cashAmount').inputValue(),'345.25');
+      await page.evaluate(()=>window.failReturn=false);
+      await page.locator('#submitReturn').click();
+      assert.equal(await page.locator('#returnResultTitle').innerText(),'บันทึกสำเร็จ');
+      await page.locator('#closeReturnResult').click();
+      assert.match(await page.locator('#returnSaveStatus').innerText(),/บันทึกแล้ว · 10:04/);
+      assert.equal(await page.locator('#submitReturn').isDisabled(),true);
+      assert.equal(await page.evaluate(()=>window.savedRecord.cash_amount),branch.includes('CENTRAL')?345.25:0);
+      await page.locator('#editSavedReturn').click();
+      assert.equal(await page.locator('#submitReturn').isEnabled(),true);
+      assert.equal(await page.evaluate(()=>window.returnCalls),2);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       assert.deepEqual(errors, []);
       await page.close();

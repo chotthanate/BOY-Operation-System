@@ -33,6 +33,8 @@ function app(search='?view=admin') {
     {line_key:'a',item_name:'a',quantity:2,input_mode:'quantity'},
     {line_key:'b',item_name:'b',quantity:3,input_mode:'quantity'}]};
   qa.state.contexts={receive:{previous_order:order}};
+  qa.state.session={user:{id:'fixture'}};
+  qa.state.branch={id:'fixture',code:'BIGC-CENTRAL-PATTAYA'};
   return {qa,node,order};
 }
 
@@ -100,6 +102,7 @@ test('verified owner retains editing through a staff link; staff never gains edi
   owner.state.access={canManage:true,companyRole:'admin'};
   assert.equal(owner.isStaffView(),false);
   const staff=app('?view=admin').qa;
+  staff.state.session=null;
   staff.state.access={canManage:false,companyRole:'staff'};
   assert.equal(staff.isStaffView(),true);
   assert.equal(staff.canEditProducts(),false);
