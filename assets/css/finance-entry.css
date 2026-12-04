@@ -20,3 +20,14 @@ html[data-finance-ready="true"] .entry-shell{visibility:visible}
 .entry-investment .investment-details{margin:0 0 12px}
 .entry-investment .investment-details :is(input,select),.entry-line-body>[data-field="description"],.entry-line-body>label>input[data-field="description"]{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--ink)}
 .entry-line-body>label:has(input[data-field="description"]){display:grid;gap:5px;margin-bottom:12px;color:var(--muted);font-size:13px}
+.other-income{margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px}
+.other-income-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.other-income-heading button{margin-inline-start:auto}
+#otherIncomeTotal{color:var(--green);font-size:.9rem}
+.other-income-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 44px;gap:8px;align-items:end;margin-top:10px}
+.other-income-row label{min-width:0;display:grid;gap:4px;color:var(--muted);font-size:13px}
+.other-income-row input{min-width:0;width:100%;min-height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:8px;background:white;color:var(--ink)}
+.other-income-row button{width:44px;height:44px;padding:0;font-size:1.15rem}
+.day-other-income ul{margin:8px 0 0;padding:0;list-style:none}
+.day-other-income li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;overflow-wrap:anywhere}
+.day-other-income li span:last-child{flex:none}

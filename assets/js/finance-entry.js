@@ -261,42 +261,106 @@
   }catch(e){if(e.definitive)localStorage.removeItem(key('pending'));showError(e);}
   finally{state.busy=false;document.body.classList.remove('busy');$('#confirmEntrySave').disabled=false;render();}
  }
+ const incomeAmounts=[['incomeCash','cash'],['incomeTransfer','transfer'],['incomeGovernment','government']];
+ const otherIncomeLimit=100;
+ state.otherIncome=[];
+ const blankOtherIncome=()=>({note:'',amount:''});
+ function otherIncomeRows(details,total){
+  return Array.isArray(details)?details.map(x=>({note:x.note??'',amount:String(x.amount??'')})):Number(total)>0?[{note:'',amount:String(total)}]:[];
+ }
+ function showIncomeError(message=''){const n=$('#incomeError');n.textContent=message;n.hidden=!message;}
+ function renderOtherIncome(){
+  const target=$('#otherIncomeRows');
+  target.replaceChildren(...state.otherIncome.map((row,i)=>{
+   const note=node('input',{type:'text',maxlength:'300',placeholder:'ไม่บังคับ'});
+   const amount=node('input',{type:'number',min:'0.01',step:'0.01',inputmode:'decimal'});
+   note.value=row.note;amount.value=row.amount;
+   note.oninput=()=>{row.note=note.value;saveIncomeDraft();};
+   amount.oninput=()=>{row.amount=amount.value;syncOtherIncomeTotal();saveIncomeDraft();};
+   const remove=button('×','entry-secondary',()=>{state.otherIncome.splice(i,1);renderOtherIncome();incomeLock();$('#addOtherIncome').focus();saveIncomeDraft();});
+   remove.setAttribute('aria-label','ลบรายรับอื่นรายการที่ '+(i+1));
+   return node('div',{class:'other-income-row'},[node('label',{text:'หมายเหตุ'},[note]),node('label',{text:'จำนวนเงิน'},[amount]),remove]);
+  }));syncOtherIncomeTotal();
+ }
+ function syncOtherIncomeTotal(){
+  const cents=state.otherIncome.reduce((sum,row)=>sum+Math.round(Number(row.amount||0)*100),0);
+  $('#otherIncomeTotal').textContent=state.otherIncome.length?money(cents/100)+' บาท':'';
+ }
+ function saveIncomeDraft(){
+  if(!state.session||!state.incomeLoaded||state.incomeLoading||state.incomeBusy||state.incomeConflict)return;
+  showIncomeError();
+  try{
+   const values=Object.fromEntries(incomeAmounts.map(([id])=>[id,$('#'+id).value]));
+   write(key('income-draft:'+$('#incomeDate').value),{values,other_entries:state.otherIncome,revision:state.incomeRevision});
+  }catch(e){showIncomeError(e.message);}
+ }
  function toggleIncome(open){$('#incomeFields').hidden=!open;$('#incomeHeading').setAttribute('aria-expanded',String(open));$('#incomeHeadingAction').textContent=open?'ย่อ':state.income?'แก้ไข':'กรอก';}
  function showIncome(income){
   state.incomeLoaded=true;state.income=income;state.incomeRevision=income?.revision||0;state.incomeConflict=false;$('#incomeCard').classList.toggle('saved',!!income);
-  for(const [id,prop] of [['incomeCash','cash'],['incomeTransfer','transfer'],['incomeGovernment','government'],['incomeOther','other']])$('#'+id).value=income?income[prop]:'';
+  for(const [id,prop] of incomeAmounts)$('#'+id).value=income?.[prop]??'';
+  state.otherIncome=otherIncomeRows(income?.other_entries,income?.other);renderOtherIncome();
+  showIncomeError();
   $('#incomeSummary').textContent=income?'บันทึกแล้ว · '+money(Number(income.cash)+Number(income.transfer)+Number(income.government)+Number(income.other))+' บาท':'ยังไม่ได้บันทึก';
   toggleIncome(!income);
  }
  async function day(date,force=false){if(!force&&state.dayCache.has(date))return state.dayCache.get(date);const result=await rpc('get_branch_finance_day',{branch_code:branch.code,target_date:date});state.dayCache.set(date,result);return result;}
  function incomeLock(){
   const pending=read(key('income-pending'));
-  document.querySelectorAll('#incomeFields input').forEach(x=>x.disabled=!!pending||!!state.incomeBusy);
+  const locked=!!pending||!!state.incomeBusy||!!state.incomeLoading||!state.incomeLoaded||state.incomeConflict;
+  document.querySelectorAll('#incomeFields input:not(#incomeDate), #otherIncomeRows button').forEach(x=>x.disabled=locked);
+  $('#incomeDate').disabled=!!pending||!!state.incomeBusy;
+  $('#addOtherIncome').disabled=locked||state.otherIncome.length>=otherIncomeLimit;
+  $('#saveIncome').disabled=!!state.incomeBusy||!!state.incomeLoading||(!pending&&(!state.incomeLoaded||state.incomeConflict));
   $('#saveIncome').textContent=pending?'ลองส่งรายรับที่ค้างอีกครั้ง':'บันทึกรายรับ';
  }
- async function loadIncome(){try{
+ async function loadIncome(){const request=state.incomeLoadRequest=(state.incomeLoadRequest||0)+1;try{
+  showIncomeError();
   const pending=read(key('income-pending'));
-  if(pending){$('#incomeDate').value=pending.date;for(const [id,p] of [['incomeCash','cash'],['incomeTransfer','transfer'],['incomeGovernment','government'],['incomeOther','other']])$('#'+id).value=pending[p];toggleIncome(true);incomeLock();return notice('มีรายรับรอการยืนยัน กดส่งซ้ำเพื่อยืนยันรายการเดิม');}
+  if(pending){$('#incomeDate').value=pending.date;for(const [id,p] of incomeAmounts)$('#'+id).value=pending[p]??'';state.otherIncome=otherIncomeRows(pending.other_entries,pending.other);renderOtherIncome();toggleIncome(true);return showIncomeError('มีรายรับรอการยืนยัน กดส่งซ้ำเพื่อยืนยันรายการเดิม');}
+  state.incomeLoaded=false;state.incomeLoading=true;incomeLock();
   const date=$('#incomeDate').value,result=await day(date,true);
-  if($('#incomeDate').value===date){showIncome(result.income);const draft=read(key('income-draft:'+date));if(draft){
-   for(const id of ['incomeCash','incomeTransfer','incomeGovernment','incomeOther'])$('#'+id).value=draft.values[id]??'';
-   state.incomeRevision=draft.revision;state.incomeConflict=draft.revision!==(result.income?.revision||0);toggleIncome(true);
-   if(state.incomeConflict)notice('รายรับมีการแก้จากอีกเครื่อง ร่างนี้ยังเก็บไว้ กรุณากดดูรายวันเพื่อตรวจรายรับล่าสุดก่อนแก้');
-  }incomeLock();}
- }catch(e){showError(e);}}
+  if(request===state.incomeLoadRequest&&$('#incomeDate').value===date){showIncome(result.income);restoreIncomeDraft(date,result.income);}
+ }catch(e){if(request===state.incomeLoadRequest)showIncomeError(e.message);}
+ finally{if(request===state.incomeLoadRequest){state.incomeLoading=false;incomeLock();}}}
+ function restoreIncomeDraft(date,income){
+  const draft=read(key('income-draft:'+date));if(!draft)return;
+  state.incomeConflict=draft.revision!==(income?.revision||0);
+  if(state.incomeConflict){
+   const message=$('#incomeError');showIncomeError('รายรับถูกแก้จากอีกเครื่อง ร่างในเครื่องยังอยู่');
+   message.append(button('เปิดยอดล่าสุดและเก็บสำเนาร่าง','entry-secondary',()=>{
+    try{const saved=read(key('income-backups'),[]);saved.push({date,...draft});write(key('income-backups'),saved);localStorage.removeItem(key('income-draft:'+date));showIncome(income);toggleIncome(true);incomeLock();}
+    catch(e){notice(e.message);}
+   }));toggleIncome(true);return;
+  }
+  for(const [id] of incomeAmounts)$('#'+id).value=draft.values[id]??'';
+  // Older drafts used one numeric input and cannot express itemized notes.
+  state.otherIncome=Array.isArray(draft.other_entries)?otherIncomeRows(draft.other_entries):
+   Array.isArray(income?.other_entries)&&income.other_entries.length?otherIncomeRows(income.other_entries):otherIncomeRows(null,draft.values.incomeOther);
+  renderOtherIncome();toggleIncome(true);
+ }
  async function saveIncome(){
   const b=$('#saveIncome');if(b.disabled)return;
   try{
    let payload=read(key('income-pending'));
-   if(!payload){if(state.incomeConflict)throw Error('กรุณาเปิดรายรับล่าสุดจากหน้าดูรายวันก่อนแก้ไข');if(!$('#incomeDate').value)throw Error('เลือกวันที่รายรับ');if(!$('#incomeTransfer').value&&!confirm('ยังไม่ได้กรอกเงินโอน ยืนยันบันทึกเป็น 0 บาทหรือไม่?'))return;
+   if(!payload){if(state.incomeConflict)return;if(!$('#incomeDate').value)throw Error('เลือกวันที่รายรับ');
     payload={request_id:crypto.randomUUID(),branch_code:branch.code,date:$('#incomeDate').value,expected_revision:state.incomeRevision};
-    for(const [id,p] of [['incomeCash','cash'],['incomeTransfer','transfer'],['incomeGovernment','government'],['incomeOther','other']]){payload[p]=Number($('#'+id).value||0);if(payload[p]<0)throw Error('รายรับต้องไม่ติดลบ');}
+    for(const [id,p] of incomeAmounts){payload[p]=Number($('#'+id).value||0);if(!Number.isFinite(payload[p])||payload[p]<0)throw Error('รายรับต้องไม่ติดลบ');}
+    let cents=0;payload.other_entries=[];
+    state.otherIncome.forEach((row,i)=>{
+     const input=$('#otherIncomeRows').children[i].querySelector('input[type="number"]');
+     if(!row.note.trim()&&!row.amount&&!input.validity.badInput)return;
+     const value=Math.round(Number(row.amount)*100);
+     if(!input.validity.valid||!Number.isSafeInteger(value)||value<=0){input.focus();throw Error('กรอกจำนวนเงินของรายรับอื่นรายการที่ '+(i+1)+' ให้ถูกต้อง');}
+     cents+=value;payload.other_entries.push({note:row.note.trim(),amount:value/100});
+    });
+    payload.other=cents/100;
+    if(!$('#incomeTransfer').value&&!confirm('ยังไม่ได้กรอกเงินโอน ยืนยันบันทึกเป็น 0 บาทหรือไม่?'))return;
     write(key('income-pending'),payload);}
    b.disabled=true;state.incomeBusy=true;incomeLock();const result=await rpc('save_branch_manual_income',{payload});if(result.status!=='Success')throw Error('ฐานกลางยังไม่ยืนยัน');
    localStorage.removeItem(key('income-pending'));localStorage.removeItem(key('income-draft:'+payload.date));$('#incomeDate').value=payload.date;showIncome(result.income);state.dayCache.delete(payload.date);notice('บันทึกรายรับแล้ว · สำเนาชีตอยู่ในคิว');
    if(result.duplicate)try{showIncome((await day(payload.date,true)).income);}catch(_){notice('ยืนยันว่าบันทึกรายรับแล้ว แต่ยังโหลดยอดล่าสุดไม่ได้');}
    if($('#historyIncomeDialog').open){$('#historyIncomeDialog').close();loadDay();}
-  }catch(e){if(e.definitive)localStorage.removeItem(key('income-pending'));if(/อีกเครื่อง/.test(e.message))state.incomeConflict=true;notice(e.message);}
+  }catch(e){if(e.definitive)localStorage.removeItem(key('income-pending'));if(/อีกเครื่อง/.test(e.message)){loadIncome();}else showIncomeError(e.message);}
   finally{state.incomeBusy=false;b.disabled=false;incomeLock();}
  }
  function view(name){
@@ -311,8 +375,8 @@
  }
  function editDayIncome(date,result){
   if(read(key('income-pending')))return notice('ยืนยันรายรับที่รอส่งก่อนเปลี่ยนวันที่');
-  const draft=read(key('income-draft:'+date));if(draft){const saved=read(key('income-backups'),[]);saved.push({date,...draft});write(key('income-backups'),saved);localStorage.removeItem(key('income-draft:'+date));}
-  $('#incomeDate').value=date;$('#incomeDate').readOnly=true;showIncome(result.income);toggleIncome(true);$('#historyIncomeBody').append($('#incomeCard'));$('#historyIncomeDialog').showModal();
+  state.incomeLoadRequest=(state.incomeLoadRequest||0)+1;state.incomeLoading=false;
+  $('#incomeDate').value=date;$('#incomeDate').readOnly=true;showIncome(result.income);restoreIncomeDraft(date,result.income);toggleIncome(true);incomeLock();$('#historyIncomeBody').append($('#incomeCard'));$('#historyIncomeDialog').showModal();
  }
  async function loadDay(){
   const date=$('#historyDate').value;$('#dayEntries').textContent='กำลังโหลด…';
@@ -322,6 +386,11 @@
    const valid=result.expenses.filter(x=>x.status==='confirmed'),income=result.income?Number(result.income.cash)+Number(result.income.transfer)+Number(result.income.government)+Number(result.income.other):Number(result.pos_income||0);
    $('#daySummary').replaceChildren(node('div',{class:'day-totals'},[node('span',{text:'รายรับ '+money(income)}),node('span',{text:'รายจ่าย '+money(valid.reduce((n,x)=>n+Number(x.total_amount),0))}),node('span',{text:valid.reduce((n,x)=>n+(x.lines||[]).length,0)+' รายการ'})]));
    if(result.revenue_mode==='manual'&&result.can_record_income!==false)$('#daySummary').append(button(result.income?'แก้ไขรายรับ':'เพิ่มรายรับ','entry-secondary',()=>editDayIncome(date,result)));
+   const other=otherIncomeRows(result.income?.other_entries,result.income?.other);
+   if(other.length)$('#daySummary').append(node('div',{class:'other-income day-other-income'},[
+    node('strong',{text:'รายรับอื่น · '+money(result.income.other)+' บาท'}),
+    node('ul',{},other.map(x=>node('li',{},[node('span',{text:x.note||'ไม่มีหมายเหตุ'}),node('span',{text:money(x.amount)+' บาท'})])))
+   ]));
    $('#dayEntries').replaceChildren();
    result.expenses.forEach(bill=>{
     const article=node('article',{class:'day-bill '+(bill.status==='confirmed'?'':'voided')});article.append(node('header',{},[node('strong',{text:money(bill.total_amount)+' บาท'}),node('span',{text:(bill.status==='confirmed'?'บันทึกแล้ว':'ยกเลิก')+' · '+(bill.receiving_status==='pending'?'รอรับสินค้า':bill.receiving_status==='received'?'รับแล้ว':bill.payment_method||'')})]));
@@ -373,7 +442,8 @@
  $('#saveExpenses').onclick=()=>{try{const pending=state.session&&read(key('pending'));const lines=pending?.lines||payloadLines();if(!lines.length)throw Error('เพิ่มรายการก่อนบันทึก');$('#entryReviewSummary').textContent=(pending?.date||$('#entryDate').value)+' · '+lines.length+' รายการ · '+money(lines.reduce((n,x)=>n+Number(x.line_total),0))+' บาท';$('#entryReview').showModal();}catch(e){showError(e);}};
  $('#confirmEntrySave').onclick=saveExpenses;$('#cancelEntryReview').onclick=()=>$('#entryReview').close();
  $('#incomeHeading').onclick=()=>toggleIncome($('#incomeFields').hidden);$('#incomeDate').onchange=loadIncome;$('#saveIncome').onclick=saveIncome;
- document.querySelectorAll('#incomeFields input:not(#incomeDate)').forEach(input=>input.addEventListener('input',()=>{if(!state.session)return;const values={};document.querySelectorAll('#incomeFields input').forEach(x=>values[x.id]=x.value);write(key('income-draft:'+$('#incomeDate').value),{values,revision:state.incomeRevision});}));
+ for(const [id] of incomeAmounts)$('#'+id).oninput=saveIncomeDraft;
+ $('#addOtherIncome').onclick=()=>{if(state.otherIncome.length>=otherIncomeLimit)return;state.otherIncome.push(blankOtherIncome());renderOtherIncome();incomeLock();$('#otherIncomeRows').lastElementChild.querySelector('input').focus();saveIncomeDraft();};
  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view));$('#historyDate').onchange=loadDay;$('#reloadDay').onclick=loadDay;
  $('#addDayExpense').onclick=addExpenseForDay;$('#closeHistoryIncome').onclick=()=>$('#historyIncomeDialog').close();
  $('#historyIncomeDialog').addEventListener('close',()=>{$('#incomeDate').readOnly=false;$('#incomeSlot').append($('#incomeCard'));});

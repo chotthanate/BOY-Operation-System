@@ -27,7 +27,7 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
    if(name==='get_finance_entry_sync_version')return{data:{revision:window.__rev}};
    if(name==='save_finance_entry_draft'){if(p.expected_revision!==window.__rev)return{error:{code:'P0001',message:'ร่างถูกแก้จากอีกเครื่อง'}};window.__draft=p.data;return{data:{revision:++window.__rev}};}
    if(name==='record_finance_expenses'){if(window.__fail){window.__fail=false;return{error:{message:'Network request failed'}};}window.__saved.push(p);window.__draft={};return{data:{status:'Success',draft_revision:++window.__rev,transaction_ids:['fixture']}};}
-   if(name==='save_branch_manual_income'){window.__income={cash:p.cash,transfer:p.transfer,government:p.government,other:p.other,revision:(window.__income?.revision||0)+1};return{data:{status:'Success',income:window.__income}};}
+   if(name==='save_branch_manual_income'){window.__income={cash:p.cash,transfer:p.transfer,government:p.government,other:p.other,other_entries:p.other_entries,revision:(window.__income?.revision||0)+1};return{data:{status:'Success',income:window.__income}};}
    if(name==='get_branch_finance_day')return{data:{income:window.__income,revenue_mode:manual?'manual':'pos_shift',pos_income:100,expenses:window.__saved.filter(p=>p.date===args.target_date).map((p,i)=>({id:String(i),status:'confirmed',total_amount:p.lines.reduce((n,x)=>n+x.line_total,0),receiving_status:p.lines[0].receiving_mode==='delivery'?'pending':'received',lines:p.lines.map(x=>({description:x.description,amount:x.line_total,quantity:x.quantity,unit:'กก.',supplier:x.supplier_name}))}))}};
    throw Error('unmocked rpc '+name);
   }})})};
@@ -54,7 +54,27 @@ async function fill(page){
  await page.locator('[data-field="receiving_mode"]').selectOption('delivery');
  assert.equal(await page.locator('[data-field="supplier_name"]').inputValue(),'ผู้ขายเดียว');assert.equal(await page.locator('[data-field="subcategory_id"]').inputValue(),'sub');
 }
-(async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true});try{
+(async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE});try{
+ {
+  const date='2026-12-04',draftKey='BOY_ENTRY_V1:TAWANA:owner:income-draft:'+date;
+  const {page,errors}=await setup(browser,'TAWANA',390,{[draftKey]:{values:{incomeOther:'85.10'},revision:0}},true,'','2026-12-04T12:00:00+07:00');
+  const row=page.locator('.other-income-row').first();
+  assert.equal(await row.getByLabel('จำนวนเงิน').inputValue(),'85.10');
+  await row.getByLabel('หมายเหตุ').fill(' รายการเก่า ');
+  await page.locator('#addOtherIncome').click();
+  const extra=page.locator('.other-income-row').nth(1);
+  await extra.getByLabel('หมายเหตุ').fill('อีกรายการ');
+  await page.locator('#saveIncome').click();
+  assert.match(await page.locator('#incomeError').textContent(),/รายการที่ 2/);
+  assert.equal(await page.evaluate(()=>__income),null);
+  await page.reload();
+  assert.equal(await extra.getByLabel('หมายเหตุ').inputValue(),'อีกรายการ');
+  await extra.getByLabel('จำนวนเงิน').fill('4.90');
+  await page.locator('#saveIncome').click();
+  await page.waitForFunction(()=>__income?.other===90);
+  assert.deepEqual(await page.evaluate(()=>__income.other_entries),[{note:'รายการเก่า',amount:85.1},{note:'อีกรายการ',amount:4.9}]);
+  assert.deepEqual(errors,[]);await page.close();
+ }
  for(const branch of ['TAWANA','BURGER','GRILL','BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA'])for(const width of [390,1440]){
   const{page,errors}=await setup(browser,branch,width),today=await page.locator('#entryDate').inputValue();
   assert.equal(await page.locator('#incomeCard').isVisible(),['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch));
@@ -68,13 +88,27 @@ async function fill(page){
   assert.equal(await page.evaluate(()=>__saved[0].lines[0].supplier_id),'supplier');
   await fill(page);await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();await page.waitForFunction(()=>window.__saved.length===2);
   if(['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch)){
-   await page.locator('#incomeCash').fill('500');await page.locator('#saveIncome').click();await page.waitForFunction(()=>document.querySelector('#incomeCard').classList.contains('saved'));
+   await page.locator('#incomeCash').fill('500');
+   for(const [i,note,amount] of [[0,'ค่าบริการ','125.25'],[1,'ค่าจัดส่ง','75.50']]){
+    await page.locator('#addOtherIncome').click();
+    const row=page.locator('.other-income-row').nth(i);
+    await row.getByLabel('หมายเหตุ').fill(note);await row.getByLabel('จำนวนเงิน').fill(amount);
+   }
+   assert.match(await page.locator('#otherIncomeTotal').textContent(),/200.75/);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'itemized income overflow '+width);
+   await page.locator('#saveIncome').click();await page.waitForFunction(()=>document.querySelector('#incomeCard').classList.contains('saved'));
+   assert.equal(await page.evaluate(()=>__income.other),200.75);
    assert.equal(await page.locator('#incomeFields').isVisible(),false);assert.equal(await page.evaluate(()=>__saved.length),2);
-   await page.locator('#incomeHeading').click();await page.locator('#incomeCash').fill('600');await page.locator('#saveIncome').click();await page.waitForFunction(()=>window.__income.cash===600);assert.equal(await page.evaluate(()=>__saved.length),2);
+   await page.locator('#incomeHeading').click();
+   assert.equal(await page.locator('.other-income-row').nth(1).getByLabel('หมายเหตุ').inputValue(),'ค่าจัดส่ง');
+   await page.locator('.other-income-row').nth(1).getByRole('button').click();
+   await page.locator('#incomeCash').fill('600');await page.locator('#saveIncome').click();await page.waitForFunction(()=>window.__income.cash===600);assert.equal(await page.evaluate(()=>__saved.length),2);
+   assert.equal(await page.evaluate(()=>__income.other),125.25);
   }
   await page.locator('[data-view="history"]').click();await page.locator('#historyDate').fill('2099-06-01');await page.locator('#reloadDay').click();await page.locator('.day-bill').waitFor();
   assert.equal(await page.locator('.day-bill li').count(),1);assert.match(await page.locator('.day-bill').textContent(),/แตงโม/);
   if(['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch)){
+   assert.match(await page.locator('.day-other-income').textContent(),/ค่าบริการ.*125.25/);
    await page.locator('#daySummary button').click();assert.equal(await page.locator('#historyIncomeDialog').isVisible(),true);
    assert.equal(await page.locator('#historyIncomeDialog #entryLines').count(),0);assert.equal(await page.locator('#incomeDate').inputValue(),'2099-06-01');
    if(branch==='TAWANA'&&width===390)await page.screenshot({path:'/private/tmp/finance-history-income-390.png'});
