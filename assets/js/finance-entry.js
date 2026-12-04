@@ -363,10 +363,37 @@
   }catch(e){if(e.definitive)localStorage.removeItem(key('income-pending'));if(/อีกเครื่อง/.test(e.message)){loadIncome();}else showIncomeError(e.message);}
   finally{state.incomeBusy=false;b.disabled=false;incomeLock();}
  }
+ let historyMode='day',historyRequest=0;
+ function historyUrl(){
+  const url=new URL(location.href);url.searchParams.set('view','history');
+  if(historyMode==='month'){url.searchParams.set('month',$('#historyMonth').value);url.searchParams.delete('date');}
+  else{url.searchParams.set('date',$('#historyDate').value);url.searchParams.delete('month');}
+  history.replaceState(null,'',url);
+ }
+ function setHistoryMode(mode,load=true){
+  historyMode=mode;
+  for(const [id,value] of [['historyByDay','day'],['historyByMonth','month']]){
+   $('#'+id).classList.toggle('active',mode===value);$('#'+id).setAttribute('aria-pressed',String(mode===value));
+  }
+  $('#historyDateField').hidden=mode!=='day';$('#historyMonthField').hidden=mode!=='month';$('#addDayExpense').hidden=mode!=='day';
+  $('#historyPrev').setAttribute('aria-label',mode==='day'?'วันก่อนหน้า':'เดือนก่อนหน้า');
+  $('#historyNext').setAttribute('aria-label',mode==='day'?'วันถัดไป':'เดือนถัดไป');
+  if(load)loadDay();
+ }
+ function moveHistoryDate(delta){
+  const month=historyMode==='month',input=$(month?'#historyMonth':'#historyDate');
+  const value=input.value||(month?today().slice(0,7):today());
+  const date=new Date((month?value+'-01':value)+'T12:00:00Z');
+  if(month)date.setUTCMonth(date.getUTCMonth()+delta);else date.setUTCDate(date.getUTCDate()+delta);
+  input.value=date.toISOString().slice(0,month?7:10);loadDay();
+ }
  function view(name){
   $('#entryView').hidden=name!=='entry';$('#historyView').hidden=name!=='history';document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view===name));
-  const url=new URL(location.href);url.searchParams.set('view',name);if(name==='history')url.searchParams.set('date',$('#historyDate').value);else url.searchParams.delete('date');history.replaceState(null,'',url);
-  if(name==='history')loadDay();else if(!$('#incomeCard').hidden&&!state.incomeLoaded)loadIncome();
+  if(name==='history')loadDay();else{
+   historyRequest++;
+   const url=new URL(location.href);url.searchParams.set('view',name);url.searchParams.delete('date');url.searchParams.delete('month');history.replaceState(null,'',url);
+   if(!$('#incomeCard').hidden&&!state.incomeLoaded)loadIncome();
+  }
  }
  function addExpenseForDay(){
   const date=$('#historyDate').value,pending=read(key('pending')),hasDraft=hasExpenseEntries(snapshot());
@@ -378,11 +405,34 @@
   state.incomeLoadRequest=(state.incomeLoadRequest||0)+1;state.incomeLoading=false;
   $('#incomeDate').value=date;$('#incomeDate').readOnly=true;showIncome(result.income);restoreIncomeDraft(date,result.income);toggleIncome(true);incomeLock();$('#historyIncomeBody').append($('#incomeCard'));$('#historyIncomeDialog').showModal();
  }
+ function dayBill(bill){
+  const article=node('article',{class:'day-bill '+(bill.status==='confirmed'?'':'voided')});article.append(node('header',{},[node('strong',{text:money(bill.total_amount)+' บาท'}),node('span',{text:[bill.status==='confirmed'?'บันทึกแล้ว':'ยกเลิก',bill.accounting_class==='capital'?'เงินลงทุน':'',bill.receiving_status==='pending'?'รอรับสินค้า':bill.receiving_status==='received'?'รับแล้ว':bill.payment_method].filter(Boolean).join(' · ')})]));
+  const ol=node('ol');(bill.lines||[]).forEach(x=>ol.append(node('li',{},[node('div',{class:'day-line'},[node('strong',{text:x.description}),node('b',{text:money(x.amount)})]),node('small',{text:[Number(x.quantity)?x.quantity+' '+(x.unit||''):'',x.supplier].filter(Boolean).join(' · ')})])));
+  article.append(ol);return article;
+ }
  async function loadDay(){
-  const date=$('#historyDate').value;$('#dayEntries').textContent='กำลังโหลด…';
-  const url=new URL(location.href);url.searchParams.set('view','history');url.searchParams.set('date',date);history.replaceState(null,'',url);$('#daySummary').replaceChildren();
+  const request=++historyRequest,mode=historyMode,date=$(mode==='month'?'#historyMonth':'#historyDate').value;
+  $('#dayEntries').textContent='กำลังโหลด…';historyUrl();$('#daySummary').replaceChildren();
+  if(!date){$('#dayEntries').textContent=mode==='month'?'เลือกเดือนที่ต้องการดู':'เลือกวันที่ต้องการดู';return;}
   try{
-   const result=await day(date,true);if($('#historyDate').value!==date)return;
+   if(mode==='month'){
+    const result=await rpc('get_branch_expense_month',{branch_code:branch.code,target_month:date+'-01'});
+    if(request!==historyRequest)return;
+    $('#daySummary').replaceChildren(node('div',{class:'day-totals'},[
+     node('span',{text:'รายจ่าย '+money(result.expenses)+' บาท'}),Number(result.investment)?node('span',{text:'เงินลงทุน '+money(result.investment)+' บาท'}):null,
+     node('span',{text:result.line_count+' รายการ'})
+    ]));
+    const title=new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'});
+    $('#dayEntries').replaceChildren(...result.days.map(d=>{
+     const link=button('ดูรายวัน','entry-secondary',()=>{$('#historyDate').value=d.date;setHistoryMode('day');});
+     return node('section',{class:'history-day-group'},[node('header',{},[
+      node('strong',{text:title.format(new Date(d.date+'T12:00:00Z'))}),link
+     ]),...d.bills.map(dayBill)]);
+    }));
+    if(!result.days.length)$('#dayEntries').textContent='ยังไม่มีรายจ่ายในเดือนที่เลือก';
+    return;
+   }
+   const result=await day(date,true);if(request!==historyRequest)return;
    const valid=result.expenses.filter(x=>x.status==='confirmed'),income=result.income?Number(result.income.cash)+Number(result.income.transfer)+Number(result.income.government)+Number(result.income.other):Number(result.pos_income||0);
    $('#daySummary').replaceChildren(node('div',{class:'day-totals'},[node('span',{text:'รายรับ '+money(income)}),node('span',{text:'รายจ่าย '+money(valid.reduce((n,x)=>n+Number(x.total_amount),0))}),node('span',{text:valid.reduce((n,x)=>n+(x.lines||[]).length,0)+' รายการ'})]));
    if(result.revenue_mode==='manual'&&result.can_record_income!==false)$('#daySummary').append(button(result.income?'แก้ไขรายรับ':'เพิ่มรายรับ','entry-secondary',()=>editDayIncome(date,result)));
@@ -391,19 +441,16 @@
     node('strong',{text:'รายรับอื่น · '+money(result.income.other)+' บาท'}),
     node('ul',{},other.map(x=>node('li',{},[node('span',{text:x.note||'ไม่มีหมายเหตุ'}),node('span',{text:money(x.amount)+' บาท'})])))
    ]));
-   $('#dayEntries').replaceChildren();
-   result.expenses.forEach(bill=>{
-    const article=node('article',{class:'day-bill '+(bill.status==='confirmed'?'':'voided')});article.append(node('header',{},[node('strong',{text:money(bill.total_amount)+' บาท'}),node('span',{text:(bill.status==='confirmed'?'บันทึกแล้ว':'ยกเลิก')+' · '+(bill.receiving_status==='pending'?'รอรับสินค้า':bill.receiving_status==='received'?'รับแล้ว':bill.payment_method||'')})]));
-    const ol=node('ol');(bill.lines||[]).forEach(x=>ol.append(node('li',{},[node('div',{class:'day-line'},[node('strong',{text:x.description}),node('b',{text:money(x.amount)})]),node('small',{text:[Number(x.quantity)?x.quantity+' '+(x.unit||''):'',x.supplier].filter(Boolean).join(' · ')})])));article.append(ol);$('#dayEntries').append(article);
-   });if(!result.expenses.length)$('#dayEntries').textContent='ยังไม่มีรายจ่ายในวันที่เลือก';
-  }catch(e){$('#dayEntries').textContent='โหลดไม่สำเร็จ · '+e.message;}
+   $('#dayEntries').replaceChildren(...result.expenses.map(dayBill));
+   if(!result.expenses.length)$('#dayEntries').textContent='ยังไม่มีรายจ่ายในวันที่เลือก';
+  }catch(e){if(request===historyRequest)$('#dayEntries').textContent='โหลดไม่สำเร็จ · '+e.message;}
  }
  async function start(){
   if(state.started)return;state.started=true;
   try{
    const c=window.BOY_CENTRAL_CONFIG;state.client=window.BOY_AUTH_CLIENT||window.supabase.createClient(c.url,c.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,lockAcquireTimeout:5000,...(window.BOY_SESSION_STORAGE?{storage:window.BOY_SESSION_STORAGE.storage}:{})}});
    const session=await state.client.auth.getSession();state.session=session.data.session;if(!state.session)throw Error('เข้าสู่ระบบออนไลน์ก่อนบันทึก');
-   $('#branchTitle').textContent=branch.name;document.title='รายจ่าย · '+branch.name+' | BOY Operations';$('#entryDate').value=$('#incomeDate').value=$('#historyDate').value=today();
+   $('#branchTitle').textContent=branch.name;document.title='รายจ่าย · '+branch.name+' | BOY Operations';$('#entryDate').value=$('#incomeDate').value=$('#historyDate').value=today();$('#historyMonth').value=today().slice(0,7);
    window.BOY_WORK_NAV?.mount('#workNav',{active:'expenses',branch:branch.code,onNavigate:beforeNavigate});
    window.BOY_EXPENSE_APP.init(branch.code,{branchOnly:true,onNavigate:beforeNavigate});$('#branchMenu').onclick=()=>window.BOY_EXPENSE_APP.toggleMenu();
    const legacy=branch.code==='TAWANA'?'tawana.html':branch.code==='BIGC-CENTRAL-PATTAYA'?'bigc.html':'burger.html?branch='+branch.code;
@@ -429,7 +476,9 @@
    $('#saveExpenses').disabled=false;
    $('#incomeCard').hidden=workspace.revenue_mode!=='manual'||workspace.can_record_income===false;$('#governmentField').hidden=branch.code==='TAWANA';
    if(query.get('view')==='history'){
-    if(/^\d{4}-\d{2}-\d{2}$/.test(query.get('date')||''))$('#historyDate').value=query.get('date');view('history');
+    if(/^\d{4}-\d{2}-\d{2}$/.test(query.get('date')||''))$('#historyDate').value=query.get('date');
+    if(/^\d{4}-(0[1-9]|1[0-2])$/.test(query.get('month')||'')){$('#historyMonth').value=query.get('month');setHistoryMode('month',false);}
+    view('history');
    }else if(!$('#incomeCard').hidden)await loadIncome();
    scheduleDraftCheck();
   }catch(e){showError(e);$('#draftState').textContent='เชื่อมต่อไม่สำเร็จ';$('#entryNotice').append(document.createElement('br'),button('ลองเชื่อมต่อใหม่','entry-secondary',()=>{state.started=false;start();}));
@@ -445,6 +494,10 @@
  for(const [id] of incomeAmounts)$('#'+id).oninput=saveIncomeDraft;
  $('#addOtherIncome').onclick=()=>{if(state.otherIncome.length>=otherIncomeLimit)return;state.otherIncome.push(blankOtherIncome());renderOtherIncome();incomeLock();$('#otherIncomeRows').lastElementChild.querySelector('input').focus();saveIncomeDraft();};
  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>view(b.dataset.view));$('#historyDate').onchange=loadDay;$('#reloadDay').onclick=loadDay;
+ $('#historyMonth').onchange=loadDay;
+ $('#historyPrev').onclick=()=>moveHistoryDate(-1);$('#historyNext').onclick=()=>moveHistoryDate(1);
+ $('#historyByDay').onclick=()=>{if(historyMode!=='day')setHistoryMode('day');};
+ $('#historyByMonth').onclick=()=>{if(historyMode!=='month'){$('#historyMonth').value=$('#historyDate').value.slice(0,7)||today().slice(0,7);setHistoryMode('month');}};
  $('#addDayExpense').onclick=addExpenseForDay;$('#closeHistoryIncome').onclick=()=>$('#historyIncomeDialog').close();
  $('#historyIncomeDialog').addEventListener('close',()=>{$('#incomeDate').readOnly=false;$('#incomeSlot').append($('#incomeCard'));});
  $('#useCloudDraft').onclick=async()=>{try{if(state.busy||read(key('pending')))throw Error('ยืนยันรายการที่รอส่งก่อนเปิดร่างฐานกลาง');const remote=await rpc('get_finance_entry_workspace',{branch_code:branch.code});backup(snapshot());acceptWorkspace(remote);notice('เปิดร่างฐานกลางแล้ว สำเนาร่างก่อนหน้ายังอยู่ด้านล่าง');}catch(e){showError(e);}};

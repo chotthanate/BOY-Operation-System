@@ -31,3 +31,10 @@ html[data-finance-ready="true"] .entry-shell{visibility:visible}
 .day-other-income ul{margin:8px 0 0;padding:0;list-style:none}
 .day-other-income li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;overflow-wrap:anywhere}
 .day-other-income li span:last-child{flex:none}
+.history-date-controls{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:end;margin:12px 0}
+.history-date-controls .entry-date{display:grid;gap:4px;margin:0}
+.history-date-controls input{width:100%;min-width:0}
+.history-date-controls button{height:44px;padding:0;font-size:1.35rem}
+.history-period{margin-bottom:6px}
+.history-day-group{margin-top:18px}
+.history-day-group>header{display:flex;align-items:center;justify-content:space-between;gap:8px}

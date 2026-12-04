@@ -25,6 +25,10 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
    if(name==='create_expense_category'){const created={id:'created-sub',name:p.name,parent_id:p.parent_id,category_type:'item'};cat.categories.push(created);return{data:{...created,categories:cat.categories}};}
    if(name==='get_finance_entry_workspace')return holdWorkspace?new Promise(()=>{}):{data:{branch_id:'branch',revision:window.__rev,data:window.__draft,revenue_mode:manual?'manual':'pos_shift'}};
    if(name==='get_finance_entry_sync_version')return{data:{revision:window.__rev}};
+   if(name==='get_branch_expense_month')return{data:{expenses:100,investment:25,line_count:2,days:[
+    {date:args.target_month,bills:[{status:'confirmed',total_amount:100,accounting_class:'operating',lines:[{description:'รายการรายเดือน',amount:100}]}]},
+    {date:args.target_month.slice(0,7)+'-02',bills:[{status:'confirmed',total_amount:25,accounting_class:'capital',lines:[{description:'ค่าก่อสร้าง',amount:25}]}]}
+   ]}};
    if(name==='save_finance_entry_draft'){if(p.expected_revision!==window.__rev)return{error:{code:'P0001',message:'ร่างถูกแก้จากอีกเครื่อง'}};window.__draft=p.data;return{data:{revision:++window.__rev}};}
    if(name==='record_finance_expenses'){if(window.__fail){window.__fail=false;return{error:{message:'Network request failed'}};}window.__saved.push(p);window.__draft={};return{data:{status:'Success',draft_revision:++window.__rev,transaction_ids:['fixture']}};}
    if(name==='save_branch_manual_income'){window.__income={cash:p.cash,transfer:p.transfer,government:p.government,other:p.other,other_entries:p.other_entries,revision:(window.__income?.revision||0)+1};return{data:{status:'Success',income:window.__income}};}
@@ -55,6 +59,25 @@ async function fill(page){
  assert.equal(await page.locator('[data-field="supplier_name"]').inputValue(),'ผู้ขายเดียว');assert.equal(await page.locator('[data-field="subcategory_id"]').inputValue(),'sub');
 }
 (async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE});try{
+ {
+  const {page,errors}=await setup(browser,'TAWANA',390,{},true,'&view=history&date=2026-12-01');
+  await page.locator('#historyPrev').click();
+  assert.equal(await page.locator('#historyDate').inputValue(),'2026-11-30');
+  await page.locator('#historyNext').click();
+  assert.equal(await page.locator('#historyDate').inputValue(),'2026-12-01');
+  await page.locator('#historyByMonth').click();
+  await page.getByText('รายการรายเดือน').waitFor();
+  assert.equal(await page.locator('#historyMonth').inputValue(),'2026-12');
+  assert.match(await page.locator('#daySummary').textContent(),/เงินลงทุน 25.00/);
+  assert.equal(await page.locator('#addDayExpense').isVisible(),false);
+  await page.getByRole('button',{name:'เดือนถัดไป'}).click();
+  await page.waitForFunction(()=>__calls.some(x=>x.name==='get_branch_expense_month'&&x.args.target_month==='2027-01-01'));
+  assert.equal(await page.locator('#historyMonth').inputValue(),'2027-01');
+  await page.getByRole('button',{name:'ดูรายวัน'}).last().click();
+  assert.equal(await page.locator('#historyDate').inputValue(),'2027-01-02');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.deepEqual(errors,[]);await page.close();
+ }
  {
   const date='2026-12-04',draftKey='BOY_ENTRY_V1:TAWANA:owner:income-draft:'+date;
   const {page,errors}=await setup(browser,'TAWANA',390,{[draftKey]:{values:{incomeOther:'85.10'},revision:0}},true,'','2026-12-04T12:00:00+07:00');
