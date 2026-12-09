@@ -5,6 +5,22 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 (async () => {
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
   try {
+    const chooser = await browser.newPage({viewport:{width:390,height:900}});
+    await chooser.route('**/*',route=>{
+      const url=new URL(route.request().url());
+      if(url.hostname!=='fixture.local')return route.abort();
+      if(url.pathname.endsWith('.css'))return route.fulfill({contentType:'text/css',body:read(url.pathname.slice(1))});
+      return route.fulfill({contentType:'text/html; charset=utf-8',body:read('bigc-v2.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'')});
+    });
+    await chooser.goto('https://fixture.local/bigc-v2.html?view=staff');
+    await chooser.addScriptTag({content:read('assets/js/bigc-master-mapping.js')});
+    await chooser.addScriptTag({content:read('assets/js/bigc-v2.js')});
+    const picker=chooser.getByRole('dialog',{name:'เลือกสาขา BigC'});
+    await picker.waitFor();
+    assert.match(await picker.getByRole('link',{name:'พัทยากลาง'}).getAttribute('href'),/branch=BIGC-CENTRAL-PATTAYA.*view=staff/);
+    assert.match(await picker.getByRole('link',{name:'พัทยาใต้'}).getAttribute('href'),/bigc-south-order\.html.*view=staff/);
+    assert.equal(await chooser.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await chooser.close();
     for (const branch of ['BIGC-CENTRAL-PATTAYA', 'BIGC-SOUTH-PATTAYA']) {
       const page = await browser.newPage({ viewport: { width: 390, height: 900 } }), errors = [];
       page.on('pageerror', error => errors.push(error.message));
@@ -29,7 +45,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       await page.addScriptTag({ content: read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, 'window.qa={state,loadPage,refreshPublishedStaffMenu,refreshActiveReceive,refreshVisibleWorkflow,staffLink,openPicker,renderOrderSummary,renderReceive,applyAccessMode,lineFromMenu,linesFor,bindStaticEvents,selectWorkflowTab};saveDraft=()=>{};})();') });
       const copied = new URL(await page.evaluate(()=>qa.staffLink()));
       assert.equal(copied.searchParams.get('view'),'staff');
-      assert.equal(copied.searchParams.get('branch'),branch.includes('SOUTH')?branch:null);
+      assert.equal(copied.searchParams.get('branch'),branch);
       await page.evaluate(async (code) => {
         const { state } = qa;
         const item = (key, name) => ({ key, name, displayName: name, category: 'อื่นๆ', unit: 'ชิ้น', active: true });
@@ -143,8 +159,8 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
         window.savedRecord=null;window.failReturn=true;window.returnCalls=0;
         state.contexts.returns=context;state.context=context;
         state.client={schema:()=>({async rpc(name,args){
-          const op=code.includes('SOUTH')?args.operation:name;
-          if(code.includes('SOUTH') && args.target_branch_code!==code)throw Error('incorrect branch');
+          const op=args.operation;
+          if(name!=='bigc_branch_request'||args.target_branch_code!==code)throw Error('incorrect branch');
           if(op==='get_bigc_v2_context')return {data:{...context,workflows:window.savedRecord?[window.savedRecord]:[]}};
           if(op==='get_bigc_v2_receive_order_rounds')return {data:window.receiptLists};
           if(op==='get_bigc_v2_receive_history')return {data:[]};
@@ -175,6 +191,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       await page.evaluate(()=>window.failReturn=false);
       await page.locator('#submitReturn').click();
       assert.equal(await page.locator('#returnResultTitle').innerText(),'บันทึกสำเร็จ');
+      assert.match(await page.locator('#returnResultMessage').innerText(),branch.includes('SOUTH')?/พัทยาใต้/:/พัทยากลาง/);
       await page.locator('#closeReturnResult').click();
       assert.match(await page.locator('#returnSaveStatus').innerText(),/บันทึกแล้ว · 10:04/);
       assert.equal(await page.locator('#submitReturn').isDisabled(),true);

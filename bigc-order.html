@@ -2,6 +2,18 @@
 <html lang="th">
 <head>
     <meta charset="UTF-8">
+    <script>
+        // Keep old home-screen bookmarks usable without silently choosing Central.
+        const oldBigcUrl = new URL(location.href);
+        if (oldBigcUrl.searchParams.get('mode') !== 'test') {
+            const live = new URL('bigc-v2.html', location.href);
+            for (const key of ['branch','view']) {
+                if (oldBigcUrl.searchParams.has(key)) live.searchParams.set(key, oldBigcUrl.searchParams.get(key));
+            }
+            live.searchParams.set('online','1');
+            location.replace(live.href);
+        }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="theme-color" content="#4CAF50">
     <meta name="mobile-web-app-capable" content="yes">

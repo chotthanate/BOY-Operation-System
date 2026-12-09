@@ -13,9 +13,10 @@
     const url = new URL('bigc-v2.html', location.href);
     url.search = location.search;
     url.searchParams.set('branch','BIGC-SOUTH-PATTAYA');
+    url.searchParams.set('online','1');
     url.hash = location.hash;
     location.replace(url.href);
   </script>
-  <a href="bigc-v2.html?branch=BIGC-SOUTH-PATTAYA">สั่งของ BigC พัทยาใต้</a>
+  <a href="bigc-v2.html?branch=BIGC-SOUTH-PATTAYA&amp;online=1">สั่งของ BigC พัทยาใต้</a>
 </body>
 </html>

@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const root=path.join(__dirname,'..'),source=fs.readFileSync(path.join(root,'assets/js/bigc-v2.js'),'utf8');
 function app(south){
  const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',style:{},innerHTML:'',options:[],querySelector:()=>({}),setAttribute(){},getBoundingClientRect:()=>({height:0}),classList:{add(){},remove(){}}});return nodes.get(id);};
- const context={URLSearchParams,Intl,Date,location:{search:south?'?branch=BIGC-SOUTH-PATTAYA':''},navigator:{onLine:true},console,
+ const context={URLSearchParams,Intl,Date,location:{search:'?branch='+(south?'BIGC-SOUTH-PATTAYA':'BIGC-CENTRAL-PATTAYA')},navigator:{onLine:true},console,
  document:{body:{dataset:{},append(){}},createElement:()=>({style:{},setAttribute(){},addEventListener(){}}),addEventListener(){},querySelector:node,querySelectorAll:()=>[],documentElement:{style:{setProperty(){}}}},
  localStorage:{getItem:()=>null,setItem(){}},BOYBigCMasterMapping:require('../assets/js/bigc-master-mapping.js'),setTimeout:()=>0,clearTimeout(){}};
  context.window=context;context.addEventListener=()=>{};

@@ -1,5 +1,6 @@
 (() => {
   "use strict";
+  if (document.documentElement?.dataset?.bigcChooseBranch === "true") return;
   const style = document.querySelector("#boyAuthPendingStyle");
   const reveal = () => { window.BOY_AUTH_SCREEN?.ready(); document.querySelector('#boyAuthFallback')?.remove(); if (style) style.remove(); };
   const ready = (context) => {

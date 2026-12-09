@@ -9,19 +9,22 @@ function app(branch) {
   const calls = [];
   const context = { document: { body: { dataset: {} } }, location: { search: branch ? '?branch=' + branch : '' }, URLSearchParams,
     BOYBigCMasterMapping: {}, window: {}, console };
-  vm.runInNewContext(source.slice(0, source.lastIndexOf('  if(SOUTH_BRANCH) {')) +
+  vm.runInNewContext(source.slice(0, source.indexOf('  if (!DEMO_MODE && !KNOWN_BRANCH) {')) +
     'globalThis.api={state,workflowApi,draftKey,staffLink,STORAGE_PREFIX};})();', context);
   context.api.state.client = { schema: schema => ({ rpc: (operation, args) => { calls.push({schema,operation,args}); return Promise.resolve({data:{}}); } }) };
   return {...context.api, calls};
 }
-test('South requests carry branch scope; central keeps its compatible RPC and draft keys', async () => {
-  const south=app('BIGC-SOUTH-PATTAYA'), central=app('');
+test('both branches send explicit scope; unscoped clients cannot send writes', async () => {
+  const south=app('BIGC-SOUTH-PATTAYA'), central=app('BIGC-CENTRAL-PATTAYA'), unscoped=app('');
   await south.workflowApi.rpc('save_bigc_v2_draft',{payload:{order:{a:1}}});
   assert.equal(south.calls[0].operation,'bigc_branch_request');
   assert.equal(south.calls[0].args.target_branch_code,'BIGC-SOUTH-PATTAYA');
   assert.equal(south.calls[0].args.operation,'save_bigc_v2_draft');
   await central.workflowApi.rpc('save_bigc_v2_draft',{payload:{}});
-  assert.equal(central.calls[0].operation,'save_bigc_v2_draft');
+  assert.equal(central.calls[0].operation,'bigc_branch_request');
+  assert.equal(central.calls[0].args.target_branch_code,'BIGC-CENTRAL-PATTAYA');
+  assert.ok((await unscoped.workflowApi.rpc('save_bigc_v2_workflow',{payload:{}})).error);
+  assert.equal(unscoped.calls.length,0);
   assert.equal(central.draftKey('order','2026-11-05'),'boy-bigc-v2-draft:order:2026-11-05');
   assert.notEqual(south.draftKey('order','2026-11-05'),central.draftKey('order','2026-11-05'));
 });

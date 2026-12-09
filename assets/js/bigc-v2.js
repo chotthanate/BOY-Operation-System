@@ -2,7 +2,7 @@
   "use strict";
   const DEMO_MODE = document.body.dataset.demo === "true";
   const REQUESTED_BRANCH = new URLSearchParams(location.search).get('branch');
-  const BRANCH_CODE = REQUESTED_BRANCH || 'BIGC-CENTRAL-PATTAYA';
+  const BRANCH_CODE = REQUESTED_BRANCH || (DEMO_MODE ? 'BIGC-CENTRAL-PATTAYA' : null);
   const KNOWN_BRANCH = ['BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA'].includes(BRANCH_CODE);
   const SOUTH_BRANCH = BRANCH_CODE==='BIGC-SOUTH-PATTAYA';
   const STORAGE_PREFIX = DEMO_MODE ? (SOUTH_BRANCH?'boy-bigc-south-demo:':'boy-bigc-demo:') : (SOUTH_BRANCH?'boy-bigc-south-v2-':'boy-bigc-v2-');
@@ -12,7 +12,7 @@
   } : {branchCode: BRANCH_CODE}) : null;
   const workflowApi = { rpc(operation, arguments_ = {}) {
     if (!KNOWN_BRANCH) return Promise.resolve({error: new Error("ไม่รู้จักสาขาในลิงก์นี้")});
-    if (!SOUTH_BRANCH || operation==='get_master_catalog') return state.client.schema('boy_central').rpc(operation,arguments_);
+    if (operation==='get_master_catalog') return state.client.schema('boy_central').rpc(operation,arguments_);
     return state.client.schema('boy_central').rpc('bigc_branch_request',{target_branch_code:BRANCH_CODE,operation,arguments:arguments_});
   } };
   const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbzgShPP4BpUUvDSs53esvJLru3CFAe1tM4LqdXE9rUzENbBNBFY3lPPqjVw6fnhgEKmGw/exec";
@@ -119,7 +119,8 @@
   function showReturnResult(message, success) {
     const dialog = $("#returnResult");
     $("#returnResultTitle").textContent = success ? "บันทึกสำเร็จ" : "ยังยืนยันการบันทึกไม่ได้";
-    $("#returnResultMessage").textContent = message;
+    const branch = SOUTH_BRANCH ? "BigC พัทยาใต้" : "BigC พัทยากลาง";
+    $("#returnResultMessage").textContent = branch + " · " + message;
     if (!dialog.open) dialog.showModal();
   }
   function assertWorkflowBranch(context) {
@@ -210,7 +211,7 @@
   function staffLink() {
     const url = new URL("bigc-v2.html", location.href);
     url.search = "?view=staff&online=1";
-    if(SOUTH_BRANCH) url.searchParams.set('branch',BRANCH_CODE);
+    url.searchParams.set('branch',BRANCH_CODE);
     return url.href;
   }
   function applyStaffSort(menu) {
@@ -1373,7 +1374,7 @@
   function renderMasterItemOptions() {
     const list = $("#editItemMasterList");
     if (!state.session) {
-      list.innerHTML = `<div class="empty-state">ต้องเข้าสู่ระบบออนไลน์ก่อนเลือกสินค้ากลาง<br><a href="bigc-v2.html?online=1">เข้าสู่ระบบออนไลน์</a></div>`;
+      list.innerHTML = `<div class="empty-state">ต้องเข้าสู่ระบบออนไลน์ก่อนเลือกสินค้ากลาง<br><a href="${escapeHtml(staffLink())}">เข้าสู่ระบบออนไลน์</a></div>`;
       updateMappingStatus();
       return;
     }
@@ -2140,7 +2141,7 @@
     state.authContext = authContext || null;
     ["orderDate", "receiveDate", "returnDate"].forEach((id) => { $("#" + id).value = today(); }); renderDateDisplays(); bindStaticEvents();
     const config = window.BOY_CENTRAL_CONFIG || {};
-    state.client = window.supabase.createClient(config.url, config.publishableKey, { auth: {
+    state.client = window.BOY_AUTH_CLIENT || window.supabase.createClient(config.url, config.publishableKey, { auth: {
       persistSession: true, autoRefreshToken: true,
       ...(window.BOY_SESSION_STORAGE ? { storage: window.BOY_SESSION_STORAGE.storage } : {})
     } });
@@ -2176,6 +2177,26 @@
     state.receiveHistory = DEMO_STORE.history($("#receiveDate").value);
     state.orderHistory = DEMO_STORE.orderHistory();
     renderAll(); setSync("โหมดทดลอง","pending");
+  }
+  if (!DEMO_MODE && !KNOWN_BRANCH) {
+    document.title = "เลือกสาขา BigC";
+    document.querySelector('meta[name="apple-mobile-web-app-title"]').content = "เลือกสาขา BigC";
+    $("#boyAuthPendingStyle")?.remove();
+    $("#boyAuthFallback")?.remove();
+    const dialog = $("#bigcBranchChoice");
+    for (const link of dialog.querySelectorAll("[data-bigc-branch]")) {
+      const url = new URL(link.href, location.href);
+      if (REQUESTED_VIEW === "staff") url.searchParams.set("view","staff");
+      if (location.hash) url.hash = location.hash;
+      link.href = url.href;
+    }
+    dialog.addEventListener("cancel",event=>event.preventDefault());
+    dialog.showModal();
+    return;
+  }
+  if (!DEMO_MODE && $("#switchBigcBranch")) {
+    const alternate = $("#switchBigcBranch");
+    alternate.href = "bigc-v2.html?online=1&view="+REQUESTED_VIEW;
   }
   if(SOUTH_BRANCH) {
     document.title='BigC พัทยาใต้';

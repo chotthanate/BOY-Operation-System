@@ -42,13 +42,13 @@ test('admin has a reviewable mapping workspace with safe exact-name suggestions'
 });
 
 test('back office opens the online full version in a new tab', () => {
-  assert.match(home, /href="bigc-v2\.html\?view=admin&amp;online=1" target="_blank" rel="noopener"/);
+  assert.match(home, /href="bigc-v2\.html\?branch=BIGC-CENTRAL-PATTAYA&amp;view=admin&amp;online=1" target="_blank" rel="noopener"/);
   assert.match(authGuard, /requireOnline/);
   assert.match(authGuard, /if \(!requireOnline && allowLocalAccess\(\)\) return/);
 });
 
 test('employee link hides catalog settings and keeps sorting local to that device', () => {
-  assert.match(page, /bigc-v2\.html\?view=staff&amp;online=1/);
+  assert.match(page, /bigc-v2\.html\?branch=BIGC-CENTRAL-PATTAYA&amp;view=staff&amp;online=1/);
   assert.match(script, /document\.body\.classList\.toggle\("staff-view", staff\)/);
   assert.match(script, /\$\("#settingsButton"\)\.hidden = false/);
   assert.match(script, /if \(isStaffView\(\) \|\| !state\.access\?\.canManage\)/);

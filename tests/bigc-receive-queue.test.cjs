@@ -13,7 +13,7 @@ function app(search='?view=admin') {
   };
   const storage = new Map();
   const context = {URLSearchParams, Intl, Date, crypto:{randomUUID},console,
-    location:{search},navigator:{onLine:true},
+    location:{search:search+'&branch=BIGC-CENTRAL-PATTAYA'},navigator:{onLine:true},
     document:{body:{dataset:{},append(){}},createElement:()=>({style:{},setAttribute(){},addEventListener(){}}),addEventListener(){},documentElement:{style:{setProperty(){}}},querySelector:node,querySelectorAll:()=>[]},
     localStorage:{setItem:(k,v)=>storage.set(k,v),getItem:k=>storage.get(k)||null},
     setTimeout:()=>0,clearTimeout:()=>{},
@@ -184,7 +184,7 @@ test('submit removes only accepted checked lines and mirrors the cumulative back
   qa.state.receive.a.checked=true;
   const key=qa.state.receive.a.receipt_key;
   const calls=[];
-  qa.state.client={schema:()=>({rpc:async(name,{payload}={})=>{
+  qa.state.client={schema:()=>({rpc:async(_,{operation:name,arguments:{payload}})=>{
     calls.push({name,payload});
     return name==='append_bigc_v2_receive'
       ? {data:{status:'saved',workflow_id:'saved',mirror_payload:{workflow_type:'receive',lines:[{quantity:10}]}}}
@@ -211,7 +211,7 @@ test('three slips with 6 + 5 + 8 lines disappear only after all 19 lines are sav
   qa.renderReceive();
   assert.equal((node('#receiveList').innerHTML.match(/data-receive-round=/g)||[]).length,3);
   let posted;
-  qa.state.client={schema:()=>({rpc:async(name,{payload}={})=>{
+  qa.state.client={schema:()=>({rpc:async(_,{operation:name,arguments:{payload}})=>{
     if(name==='append_bigc_v2_receive'){posted=payload;return {data:{status:'saved',workflow_id:'saved',mirror_payload:payload}}}
     return {data:{}};
   }})};
