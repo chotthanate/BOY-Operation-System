@@ -27,7 +27,7 @@
   </script>
   <style>html[data-bigc-branch="south"] .revenue-card { display: none; }</style>
   <link rel="stylesheet" href="assets/css/store-chrome.css">
-  <link rel="stylesheet" href="assets/css/bigc-v2.css?v=20261209-explicit-branch">
+  <link rel="stylesheet" href="assets/css/bigc-v2.css?v=20261209-branch-links">
   <style>
     .receive-measurements{display:grid;gap:6px;justify-items:end}.receive-measurement{display:grid;grid-template-columns:auto 94px;align-items:center;gap:6px}.receive-measurement span{font-size:10px;font-weight:800;color:var(--muted)}.receive-measurement input{width:94px;height:40px;border:1px solid #eadfae;border-radius:10px;padding:0 9px;text-align:right;font-weight:800}.receive-kind{display:inline-block;margin-right:5px;padding:2px 6px;border-radius:999px;background:#f1f3ef;color:var(--green);font-size:9px;font-weight:900}.cost-status{margin-top:4px!important;color:var(--accent-strong)!important}.cost-status.pending{color:var(--muted)!important}.edit-item-fields select{width:100%;min-height:46px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}@media(max-width:600px){.receive-row-inner{grid-template-columns:minmax(0,1fr) auto;align-items:start}.receive-measurement{grid-template-columns:1fr}.receive-measurement span{text-align:right}.receive-measurement input{width:90px}}
   </style>
@@ -41,7 +41,6 @@
       <span><strong>BigC พัทยากลาง</strong><small id="branchModeLabel">BOY Operation</small></span>
     </a>
     <div class="header-actions">
-      <a id="switchBigcBranch" class="text-button" href="bigc-v2.html?online=1">สลับสาขา</a>
       <a class="text-button demo-link" href="bigc-demo.html?v=20261102-2">ทดลอง</a>
       <span id="syncBadge" class="sync-badge pending">กำลังโหลด</span>
       <button id="refreshButton" class="icon-button" type="button" aria-label="อัปเดตข้อมูล">↻</button>
@@ -280,6 +279,6 @@
     <a class="primary-action" data-bigc-branch href="bigc-v2.html?branch=BIGC-CENTRAL-PATTAYA&amp;online=1">พัทยากลาง</a>
     <a class="primary-action" data-bigc-branch href="bigc-south-order.html?online=1">พัทยาใต้</a>
   </dialog>
-  <script src="assets/js/bigc-v2.js?v=20261209-explicit-branch"></script>
+  <script src="assets/js/bigc-v2.js?v=20261209-branch-links"></script>
 </body>
 </html>

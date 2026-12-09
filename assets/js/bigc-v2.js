@@ -2194,10 +2194,6 @@
     dialog.showModal();
     return;
   }
-  if (!DEMO_MODE && $("#switchBigcBranch")) {
-    const alternate = $("#switchBigcBranch");
-    alternate.href = "bigc-v2.html?online=1&view="+REQUESTED_VIEW;
-  }
   if(SOUTH_BRANCH) {
     document.title='BigC พัทยาใต้';
     $('.branch-brand strong').textContent='BigC พัทยาใต้';

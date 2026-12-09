@@ -46,6 +46,8 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
       const copied = new URL(await page.evaluate(()=>qa.staffLink()));
       assert.equal(copied.searchParams.get('view'),'staff');
       assert.equal(copied.searchParams.get('branch'),branch);
+      assert.equal(await page.getByRole('link',{name:'สลับสาขา',exact:true}).count(),0);
+      assert.equal(await page.locator('#bigcBranchChoice').isVisible(),false);
       await page.evaluate(async (code) => {
         const { state } = qa;
         const item = (key, name) => ({ key, name, displayName: name, category: 'อื่นๆ', unit: 'ชิ้น', active: true });
