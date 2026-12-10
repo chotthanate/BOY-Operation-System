@@ -64,19 +64,33 @@ async function readReport(page) {
 }
 async function readToday(page, date) {
   await page.goto(gposUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
-  await page.waitForFunction(() => location.pathname === "/login" || [...document.querySelectorAll("th")].some((cell) => cell.textContent.includes("ยอดขายสุทธิ")), null, { timeout: 30000 });
+  await page.waitForFunction(() => location.pathname === "/login" || [...document.querySelectorAll("th,[role=columnheader]")].some((cell) => cell.textContent.includes("ยอดขายสุทธิ")), null, { timeout: 30000 });
   await restoreLogin(page);
   await page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).waitFor({ timeout: 30000 });
   const initial = await readReport(page);
   if (dailyRows(initial, date).rows.length) return parseDailyReport(initial, date);
-  console.log(`GPOS report opened; ${initial.rows.length} rows before date selection`);
+  console.log(`GPOS report opened; row dates: ${initial.rows.map((row) => /^[\d/.-]{6,12}$/.test(row[0]) ? row[0] : "other").join(", ")}`);
   await selectToday(page);
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + 25000;
+  let lastDates = [];
   do {
-    const report = await readReport(page);
-    if (dailyRows(report, date).rows.length) return parseDailyReport(report, date);
+    const header = page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).first();
+    if (await header.isVisible()) {
+      const report = await readReport(page);
+      if (dailyRows(report, date).rows.length) return parseDailyReport(report, date);
+      lastDates = report.rows.map((row) => /^[\d/.-]{6,12}$/.test(row[0]) ? row[0] : "other");
+    }
     await new Promise((resolve) => setTimeout(resolve, 350));
   } while (Date.now() < deadline);
+  const state = await page.evaluate(() => ({
+    stillOnReport: location.pathname === "/branch/reports_sales_by_day",
+    login: location.pathname.startsWith("/login"),
+    explicitEmpty: /ไม่พบข้อมูล|ไม่มีข้อมูล|No data available/i.test(document.body.innerText),
+    dateControls: [...document.querySelectorAll("button,input,[role=button]")].flatMap((el) =>
+      el.getClientRects().length ? [el.value || el.textContent.trim()].filter((value) => /^\d{4}-\d{2}-\d{2}$|^\d{1,2}\/\d{1,2}\/\d{4}$/.test(value)) : []
+    ).slice(0, 8)
+  }));
+  console.log(`GPOS report after Today: ${JSON.stringify({ ...state, lastDates })}`);
   throw new Error("GPOS report did not return today's all-channel row after selecting Today");
 }
 
