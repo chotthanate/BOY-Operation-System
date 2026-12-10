@@ -32,9 +32,9 @@ async function restoreLogin(page) {
   }
 }
 
-async function selectToday(page) {
+async function selectReportRange(page, label) {
   const presets = page.locator("a:visible,button:visible,[role=option]:visible,[role=menuitem]:visible")
-    .filter({hasText:/^\s*(วันนี้|Today)\s*$/i});
+    .filter({hasText:label});
   const openDatePicker = async () => {
     const clicked = await page.evaluate(() => {
       const visible = (el) => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
@@ -49,12 +49,15 @@ async function selectToday(page) {
     if (!clicked) throw new Error("GPOS report date controls unavailable and today's row is not present");
   };
   if (!(await presets.first().isVisible())) await openDatePicker();
-  await presets.first().waitFor({state:"attached",timeout:8000}).catch(() => {
-    throw new Error("GPOS today preset is unavailable and today's row is not present");
-  });
+  const ready = await presets.first().waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false);
+  if (!ready) return false;
   // Some versions render the preset below the report or inside an overflow container.
   await presets.first().evaluate((el) => el.click());
+  return true;
 }
+
+const selectToday = (page) => selectReportRange(page, /^\s*(วันนี้|Today)\s*$/i);
+const selectLastWeek = (page) => selectReportRange(page, /^\s*(7\s*วันที่ผ่านมา|Last\s+7\s+days)\s*$/i);
 
 async function readReport(page) {
   return page.evaluate(() => {
@@ -80,26 +83,29 @@ async function readToday(page, date, afterLogin = false) {
   const initial = await readReport(page);
   if (initial && dailyRows(initial, date).rows.length) return parseDailyReport(initial, date);
   console.log(`GPOS report opened; initial rows: ${initial?.rows.length ?? 0}`);
-  await selectToday(page);
-  const deadline = Date.now() + 25000;
   let lastDates = [];
-  do {
-    if (new URL(page.url()).pathname.startsWith("/login")) {
-      if (afterLogin) throw new Error("GPOS login expired again while loading the selected date");
-      console.log("GPOS requested login after date selection; retrying once");
-      await restoreLogin(page);
-      return readToday(page, date, true);
-    }
-    const report = await readReport(page).catch((error) => {
-      if (/execution context was destroyed|cannot find context/i.test(error.message)) return null;
-      throw error;
-    });
-    if (report) {
-      if (dailyRows(report, date).rows.length) return parseDailyReport(report, date);
-      lastDates = report.rows.map((row) => /^[\d/.-]{6,12}$/.test(row[0]) ? row[0] : "other");
-    }
-    await new Promise((resolve) => setTimeout(resolve, 350));
-  } while (Date.now() < deadline);
+  for (const [name, selectRange] of [["Today", selectToday], ["Last 7 days", selectLastWeek]]) {
+    if (!(await selectRange(page))) continue;
+    const deadline = Date.now() + 15000;
+    do {
+      if (new URL(page.url()).pathname.startsWith("/login")) {
+        if (afterLogin) throw new Error("GPOS login expired again while loading the selected date");
+        console.log("GPOS requested login after date selection; retrying once");
+        await restoreLogin(page);
+        return readToday(page, date, true);
+      }
+      const report = await readReport(page).catch((error) => {
+        if (/execution context was destroyed|cannot find context/i.test(error.message)) return null;
+        throw error;
+      });
+      if (report) {
+        if (dailyRows(report, date).rows.length) return parseDailyReport(report, date);
+        lastDates = report.rows.map((row) => /^[\d/.-]{6,12}$/.test(row[0]) ? row[0] : "other");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    } while (Date.now() < deadline);
+    console.log(`GPOS ${name} did not contain the requested daily row`);
+  }
   const state = await page.evaluate(() => ({
     stillOnReport: location.pathname === "/branch/reports_sales_by_day",
     login: location.pathname.startsWith("/login"),
@@ -108,8 +114,8 @@ async function readToday(page, date, afterLogin = false) {
       el.getClientRects().length ? [el.value || el.textContent.trim()].filter((value) => /^\d{4}-\d{2}-\d{2}$|^\d{1,2}\/\d{1,2}\/\d{4}$/.test(value)) : []
     ).slice(0, 8)
   }));
-  console.log(`GPOS report after Today: ${JSON.stringify({ ...state, lastDates })}`);
-  throw new Error("GPOS report did not return today's all-channel row after selecting Today");
+  console.log(`GPOS report after date presets: ${JSON.stringify({ ...state, lastDates })}`);
+  throw new Error("GPOS report did not return today's all-channel row after checking the date presets");
 }
 
 async function publishPreview(snapshot) {
