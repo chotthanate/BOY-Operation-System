@@ -57,7 +57,11 @@ async function selectToday(page) {
 }
 
 async function readReport(page) {
-  return page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).first().evaluate((header) => {
+  return page.evaluate(() => {
+    const header = [...document.querySelectorAll("th,[role=columnheader]")].find((cell) =>
+      cell.textContent.replace(/\s+/g, " ").trim() === "ยอดขายสุทธิ (฿)" && cell.getClientRects().length
+    );
+    if (!header) return null;
     const headerRow = header.closest("tr,[role=row]");
     const table = header.closest("table,[role=table],[role=grid]");
     if (!headerRow || !table) throw new Error("GPOS report header has no table or grid");
@@ -66,7 +70,7 @@ async function readReport(page) {
       [...row.querySelectorAll("td,[role=cell],[role=gridcell]")].map((cell) => cell.textContent.trim())
     ).filter((row) => row.length);
     return { headers, rows };
-  }, undefined, { timeout: 6000 });
+  });
 }
 async function readToday(page, date, afterLogin = false) {
   if (!afterLogin) await page.goto(gposUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
@@ -74,8 +78,8 @@ async function readToday(page, date, afterLogin = false) {
   await restoreLogin(page);
   await page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).waitFor({ timeout: 30000 });
   const initial = await readReport(page);
-  if (dailyRows(initial, date).rows.length) return parseDailyReport(initial, date);
-  console.log(`GPOS report opened; row dates: ${initial.rows.map((row) => /^[\d/.-]{6,12}$/.test(row[0]) ? row[0] : "other").join(", ")}`);
+  if (initial && dailyRows(initial, date).rows.length) return parseDailyReport(initial, date);
+  console.log(`GPOS report opened; initial rows: ${initial?.rows.length ?? 0}`);
   await selectToday(page);
   const deadline = Date.now() + 25000;
   let lastDates = [];
@@ -86,9 +90,11 @@ async function readToday(page, date, afterLogin = false) {
       await restoreLogin(page);
       return readToday(page, date, true);
     }
-    const header = page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).first();
-    if (await header.isVisible()) {
-      const report = await readReport(page);
+    const report = await readReport(page).catch((error) => {
+      if (/execution context was destroyed|cannot find context/i.test(error.message)) return null;
+      throw error;
+    });
+    if (report) {
       if (dailyRows(report, date).rows.length) return parseDailyReport(report, date);
       lastDates = report.rows.map((row) => /^[\d/.-]{6,12}$/.test(row[0]) ? row[0] : "other");
     }
