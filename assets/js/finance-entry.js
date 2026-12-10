@@ -53,7 +53,9 @@
   let timer;const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('ใช้เวลานานเกินไป · ข้อมูลยังอยู่ กดลองส่งอีกครั้งเพื่อตรวจผล')),20000);});
   let response;try{response=await Promise.race([state.client.schema('boy_central').rpc(name,args),timeout]);}finally{clearTimeout(timer);}
   const {data,error}=response;
-  if(error){const e=Error(error.message);e.definitive=!!error.code;throw e;}return data;
+  if(error){const timedOut=error.code==='57014'||/statement timeout/i.test(error.message||'');
+   const e=Error(timedOut?'บันทึกใช้เวลานานเกินไป · ข้อมูลยังอยู่ กดลองส่งอีกครั้ง':error.message);
+   e.definitive=!!error.code&&!timedOut;throw e;}return data;
  }
  async function catalog(force=false){
   const cached=read(key('catalog'));
@@ -252,11 +254,12 @@
    await state.save;
    let pending=read(key('pending'));
    if(!pending){if(state.conflict)throw Error('ตรวจเทียบร่างจากอีกเครื่องก่อนส่ง');await saveDraft();const lines=payloadLines();if(!lines.length)throw Error('เพิ่มรายการรายจ่ายก่อนบันทึก');
-    pending={branch_code:branch.code,date:$('#entryDate').value,request_id:crypto.randomUUID(),expected_revision:state.revision,lines};write(key('pending'),pending);}
+    pending={branch_code:branch.code,date:$('#entryDate').value,request_id:crypto.randomUUID(),expected_revision:state.revision,lines};
+    if(!write(key('pending'),pending))throw Error('เก็บรายการรอส่งในเครื่องไม่ได้ · ยังไม่ได้ส่งรายจ่าย');}
    const result=await rpc('record_finance_expenses',{payload:pending});
    if(result.status!=='Success')throw Error('ฐานกลางยังไม่ยืนยัน');
    localStorage.removeItem(key('pending'));state.revision=result.draft_revision;state.dirty=false;state.lines=[line()];$('#entryDate').value=today();localSave();$('#entryReview').close();
-   $('#draftState').textContent='บันทึกแล้ว';notice('บันทึกรายจ่ายแล้ว '+pending.lines.length+' รายการ · สำเนาชีตอยู่ในคิว');state.dayCache.delete(pending.date);
+   $('#draftState').textContent='บันทึกแล้ว';notice('บันทึกรายจ่ายแล้ว '+pending.lines.length+' รายการ · '+(result.cost_update_queued&&!result.duplicate?'ต้นทุน Big C กำลังอัปเดต':'สำเนาชีตอยู่ในคิว'));state.dayCache.delete(pending.date);
    if(result.duplicate)try{const workspace=await rpc('get_finance_entry_workspace',{branch_code:branch.code});state.revision=workspace.revision;useDraft(workspace.data);localSave();}catch(_){notice('ยืนยันว่าบันทึกรายจ่ายแล้ว แต่ยังโหลดร่างล่าสุดไม่ได้');}
   }catch(e){if(e.definitive)localStorage.removeItem(key('pending'));showError(e);}
   finally{state.busy=false;document.body.classList.remove('busy');$('#confirmEntrySave').disabled=false;render();}

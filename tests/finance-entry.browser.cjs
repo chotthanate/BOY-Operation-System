@@ -30,7 +30,7 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
     {date:args.target_month.slice(0,7)+'-02',bills:[{status:'confirmed',total_amount:25,accounting_class:'capital',lines:[{description:'ค่าก่อสร้าง',amount:25}]}]}
    ]}};
    if(name==='save_finance_entry_draft'){if(p.expected_revision!==window.__rev)return{error:{code:'P0001',message:'ร่างถูกแก้จากอีกเครื่อง'}};window.__draft=p.data;return{data:{revision:++window.__rev}};}
-   if(name==='record_finance_expenses'){if(window.__fail){window.__fail=false;return{error:{message:'Network request failed'}};}window.__saved.push(p);window.__draft={};return{data:{status:'Success',draft_revision:++window.__rev,transaction_ids:['fixture']}};}
+   if(name==='record_finance_expenses'){if(window.__fail){window.__fail=false;return{error:{code:'57014',message:'canceling statement due to statement timeout'}};}window.__saved.push(p);window.__draft={};return{data:{status:'Success',draft_revision:++window.__rev,transaction_ids:['fixture'],cost_update_queued:branch==='TAWANA'}};}
    if(name==='save_branch_manual_income'){window.__income={cash:p.cash,transfer:p.transfer,government:p.government,other:p.other,other_entries:p.other_entries,revision:(window.__income?.revision||0)+1};return{data:{status:'Success',income:window.__income}};}
    if(name==='get_branch_finance_day')return{data:{income:window.__income,revenue_mode:manual?'manual':'pos_shift',pos_income:100,expenses:window.__saved.filter(p=>p.date===args.target_date).map((p,i)=>({id:String(i),status:'confirmed',total_amount:p.lines.reduce((n,x)=>n+x.line_total,0),receiving_status:p.lines[0].receiving_mode==='delivery'?'pending':'received',lines:p.lines.map(x=>({description:x.description,amount:x.line_total,quantity:x.quantity,unit:'กก.',supplier:x.supplier_name}))}))}};
    throw Error('unmocked rpc '+name);
@@ -157,11 +157,13 @@ async function fill(page){
  assert.equal(await slow.page.evaluate(k=>localStorage.getItem(k),pendingKey),JSON.stringify(seedPending));
  assert.deepEqual(slow.errors,[]);await slow.page.close();
  console.log('task navigation: local draft and exact pending save untouched during delayed startup');
- let{page}=await setup(browser,'GRILL',390);await fill(page);await page.evaluate(()=>window.__fail=true);
+ let{page}=await setup(browser,'TAWANA',390);await fill(page);await page.evaluate(()=>window.__fail=true);
  await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();await page.waitForFunction(()=>document.querySelector('#saveExpenses').textContent.includes('ลองส่ง'));
  assert.equal(await page.locator('#entryLines').getAttribute('inert'),'');const first=await page.evaluate(()=>__calls.find(x=>x.name==='record_finance_expenses').args.payload);
- await page.locator('#confirmEntrySave').click();await page.waitForFunction(()=>__saved.length===1);assert.deepEqual(await page.evaluate(()=>__saved[0]),first);await page.close();
- console.log('network: durable exact retry passed');
+ assert.match(await page.locator('#entryReviewError').textContent(),/ข้อมูลยังอยู่/);
+ await page.locator('#confirmEntrySave').click();await page.waitForFunction(()=>__saved.length===1);assert.deepEqual(await page.evaluate(()=>__saved[0]),first);
+ await page.getByText(/บันทึกรายจ่ายแล้ว 1 รายการ · ต้นทุน Big C กำลังอัปเดต/).first().waitFor();await page.close();
+ console.log('statement timeout: durable exact retry and separate cost status passed');
  for(const branch of ['TAWANA','BURGER','GRILL','BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA']){
   ({page}=await setup(browser,branch,390));
   assert.equal(await page.locator('[data-field="quantity"]').isVisible(),true,'quantity must be visible before selection');
