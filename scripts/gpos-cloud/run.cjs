@@ -51,10 +51,16 @@ async function selectToday(page) {
 }
 
 async function readReport(page) {
-  return page.locator("table").filter({ has: page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }) }).first().evaluate((table) => ({
-    headers: [...table.querySelectorAll("thead th")].map((cell) => cell.textContent.trim()),
-    rows: [...table.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent.trim()))
-  }));
+  return page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).first().evaluate((header) => {
+    const headerRow = header.closest("tr,[role=row]");
+    const table = header.closest("table,[role=table],[role=grid]");
+    if (!headerRow || !table) throw new Error("GPOS report header has no table or grid");
+    const headers = [...headerRow.querySelectorAll("th,[role=columnheader]")].map((cell) => cell.textContent.trim());
+    const rows = [...table.querySelectorAll("tr,[role=row]")].filter((row) => row !== headerRow).map((row) =>
+      [...row.querySelectorAll("td,[role=cell],[role=gridcell]")].map((cell) => cell.textContent.trim())
+    ).filter((row) => row.length);
+    return { headers, rows };
+  }, undefined, { timeout: 6000 });
 }
 async function readToday(page, date) {
   await page.goto(gposUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
@@ -63,6 +69,7 @@ async function readToday(page, date) {
   await page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).waitFor({ timeout: 30000 });
   const initial = await readReport(page);
   if (dailyRows(initial, date).rows.length) return parseDailyReport(initial, date);
+  console.log(`GPOS report opened; ${initial.rows.length} rows before date selection`);
   await selectToday(page);
   const deadline = Date.now() + 15000;
   do {
