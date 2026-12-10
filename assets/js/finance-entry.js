@@ -9,16 +9,39 @@
   try{if(window.BOY_SESSION_STORAGE?.saveLocal)return window.BOY_SESSION_STORAGE.saveLocal(k,JSON.stringify(v),optional);localStorage.setItem(k,JSON.stringify(v));return true;}
   catch(error){if(optional)return false;throw Error('พื้นที่เก็บร่างในเบราว์เซอร์ไม่พร้อม ยังไม่ได้ส่งรายการ กรุณาลองใหม่');}
  };
- const state={client:null,session:null,catalog:null,branchId:null,revision:0,lines:[],draftLoaded:false,dirty:false,busy:false,conflict:false,save:Promise.resolve(),timer:0,started:false,observedDay:today(),income:null,incomeRevision:0,incomeConflict:false,dayCache:new Map()};
+ const state={client:null,session:null,catalog:null,branchId:null,revision:0,lines:[],draftLoaded:false,dirty:false,busy:false,conflict:false,save:Promise.resolve(),timer:0,started:false,observedDay:today(),income:null,incomeRevision:0,incomeConflict:false,dayCache:new Map(),parkedSaves:new Map(),cloudDates:new Set()};
  const key=s=>'BOY_ENTRY_V1:'+branch.code+':'+state.session.user.id+':'+s;
  const line=()=>({id:crypto.randomUUID(),description:'',item_id:null,expense_item_id:null,category_id:'',subcategory_id:'',quantity:'',unit_id:'',line_total:'',supplier_name:'',note:'',payment_method:'cash',receiving_mode:'immediate',expanded:true,is_investment:query.get('investment')==='1'});
  const node=(tag,attrs={},children=[])=>{const n=document.createElement(tag);Object.entries(attrs).forEach(([k,v])=>{if(k==='text')n.textContent=v;else if(k==='class')n.className=v;else if(k==='hidden')n.hidden=v;else n.setAttribute(k,v);});children.filter(Boolean).forEach(c=>n.append(c));return n;};
  const button=(text,cls,action)=>{const b=node('button',{type:'button',class:cls,text});b.onclick=action;return b;};
  const notice=text=>{for(const id of ['entryNotice','entrySaveNotice','entryReviewError']){const n=$('#'+id);n.textContent=text;n.hidden=!text;}};
- const snapshot=()=>({date:$('#entryDate').value,lines:state.lines});
- function localSave(){if(!state.session||!state.draftLoaded)return;write(key('draft'),{revision:state.revision,data:snapshot(),dirty:state.dirty});}
+ const isDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')&&Number.isFinite(Date.parse(value));
+ const snapshot=()=>({date:state.entryDay||$('#entryDate').value,lines:state.lines});
+ const dateArgs=date=>({branch_code:branch.code,target_date:date});
+ const dayDraftKey=date=>key('draft:'+date);
+ const readPending=(date=state.entryDay)=>{const legacy=read(key('pending'));return read(key('pending:'+date))||(legacy?.date===date?legacy:null);};
+ const pendingKey=(date=state.entryDay)=>read(key('pending'))?.date===date?key('pending'):key('pending:'+date);
+ function localSave(){if(!state.session||!state.draftLoaded)return;write(dayDraftKey(state.entryDay),{revision:state.revision,data:snapshot(),dirty:state.dirty});}
+ function localDays(){
+  const prefix=key('draft:'), out=[];
+  for(const k of Object.keys(localStorage)){
+   const date=k.startsWith(prefix)?k.slice(prefix.length):null, draft=date&&read(k);
+   if(isDate(date)&&hasExpenseEntries(draft?.data||{}))out.push(date);
+  }
+  return out.sort().reverse();
+ }
+ function showDraftDates(){
+  if(!state.session||!state.draftLoaded)return;
+  const dates=new Set([...localDays(),...(state.cloudDates||[]),...(state.legacyLocal&&!read(dayDraftKey(state.legacyLocal.data.date))?[state.legacyLocal.data.date]:[])]);
+  const prefix=key('pending:');
+  for(const k of Object.keys(localStorage))if(k.startsWith(prefix)&&isDate(k.slice(prefix.length)))dates.add(k.slice(prefix.length));
+  if(isDate(read(key('pending'))?.date))dates.add(read(key('pending')).date);
+  const list=$('#otherExpenseDrafts');list.replaceChildren(...[...dates].filter(d=>d!==state.entryDay).sort().reverse().map(d=>button((readPending(d)?'รอส่ง ':'ร่าง ')+shortDay(d),'entry-secondary',()=>switchExpenseDay(d))));
+  list.hidden=!list.childElementCount;
+ }
+ const shortDay=date=>isDate(date)?new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',timeZone:'Asia/Bangkok'}).format(new Date(date+'T12:00:00Z')):date;
  function beforeNavigate(){
-  if(state.busy){notice('กำลังบันทึก กรุณารอสักครู่ก่อนเปลี่ยนหน้า');return false;}
+  if(state.busy||state.switching){notice('กรุณารอสักครู่ก่อนเปลี่ยนหน้า');return false;}
   if(!state.draftLoaded)return true;
   try{document.activeElement?.blur();localSave();}catch(error){showError(error);return false;}
   if(state.dirty&&!state.conflict)void saveDraft().catch(showError);
@@ -27,9 +50,11 @@
  function backups(){
   const saved=read(key('backups'),[]);$('#backupPanel').hidden=!saved.length;$('#backupList').replaceChildren();
   saved.forEach((b,i)=>$('#backupList').append(button(new Date(b.at).toLocaleString('th-TH')+' · '+(b.data.lines||[]).length+' รายการ','entry-secondary',()=>{
-   if(state.busy||read(key('pending')))return notice('ส่งรายการที่ค้างก่อนเปิดร่างสำรอง');
+   if(state.busy||state.switching)return notice('รอให้ระบบทำงานเสร็จก่อนเปิดร่างสำรอง');
    if(!confirm('เก็บสำเนาร่างปัจจุบัน แล้วเปิดร่างสำรองนี้หรือไม่?'))return;
-   backup(snapshot());useDraft(b.data);state.dirty=true;localSave();render();notice('เปิดสำเนาในเครื่องแล้ว กรุณาตรวจรายการก่อนส่ง');
+   void (async()=>{await switchExpenseDay(b.data.date);if(state.entryDay!==b.data.date||readPending())return;
+    backup(snapshot());useDraft(b.data,true);state.dirty=true;localSave();render();notice('เปิดสำเนาในเครื่องแล้ว กรุณาตรวจรายการก่อนส่ง');
+   })().catch(showError);
   })));
  }
  function backup(data){if(!hasExpenseEntries(data))return;const rows=read(key('backups'),[]);rows.push({at:new Date().toISOString(),data:JSON.parse(JSON.stringify(data))});write(key('backups'),rows);backups();}
@@ -38,15 +63,15 @@
   return (data.lines||[]).some(row=>['description','quantity','line_total','supplier_name','note','item_id','expense_item_id','category_id','subcategory_id','unit_id','project_name','investment_category'].some(k=>String(row[k]??'').trim()!=='')||row.is_investment||row.payment_method&&row.payment_method!=='cash'||row.receiving_mode&&row.receiving_mode!=='immediate');
  }
  function draftPostingDate(data,currentDay,preserveDate=false){return preserveDate||hasExpenseEntries(data)?data.date||currentDay:currentDay;}
- function useDraft(data,preserveDate=false){$('#entryDate').value=draftPostingDate(data,today(),preserveDate);state.lines=Array.isArray(data.lines)&&data.lines.length?data.lines.map(x=>({...line(),...x})): [line()];}
+ function useDraft(data,preserveDate=false){state.entryDay=draftPostingDate(data,today(),preserveDate);$('#entryDate').value=state.entryDay;state.lines=Array.isArray(data.lines)&&data.lines.length?data.lines.map(x=>({...line(),...x})): [line()];}
  function checkExpenseDay(){
   if(!state.session||!state.catalog)return;
   const current=today();if(state.observedDay===current)return;
   // Do not consume the day change while an exact request or conflict is open.
-  if(state.busy||state.conflict||read(key('pending'))||$('#entryReview').open)return;
+  if(state.busy||state.switching||state.conflict||readPending()||$('#entryReview').open)return;
   state.observedDay=current;
   if(hasExpenseEntries(snapshot()))return;
-  $('#entryDate').value=current;localSave();
+  void switchExpenseDay(current);
  }
  async function rpc(name,args){
   if(!navigator.onLine)throw Error('ออฟไลน์ · ข้อมูลยังเก็บอยู่ในเครื่อง');
@@ -63,16 +88,17 @@
   const data=await rpc('get_daily_catalog',{target_branch_code:branch.code,known_version:cached?.schema===2?cached.data.version:null});
   const result=data.not_modified?cached.data:data;write(key('catalog'),{schema:2,data:result,at:Date.now()},true);return result;
  }
- function changed(){if(!state.draftLoaded||state.busy)return;state.dirty=true;localSave();$('#draftState').textContent='เก็บในเครื่องแล้ว';clearTimeout(state.timer);state.timer=setTimeout(()=>saveDraft().catch(showError),8000);}
+ function changed(){if(!state.draftLoaded||state.busy||state.switching)return;state.dirty=true;localSave();updateTotal();$('#draftState').textContent='เก็บในเครื่องแล้ว';clearTimeout(state.timer);state.timer=setTimeout(()=>saveDraft().catch(showError),8000);}
  async function saveDraft(){
   state.save=state.save.catch(()=>{}).then(async()=>{
    if(state.conflict)throw Error('ร่างถูกแก้จากอีกเครื่อง กรุณาตรวจเทียบก่อนส่ง');
-   if(!state.dirty||read(key('pending')))return;
+   if(!state.dirty||readPending())return;
    const data=JSON.parse(JSON.stringify(snapshot()));
    $('#draftState').textContent='กำลังซิงค์ร่าง…';
-   const result=await rpc('save_finance_entry_draft',{payload:{branch_code:branch.code,expected_revision:state.revision,data}});
+   const result=await rpc('save_finance_entry_day_draft',{payload:{...dateArgs(data.date),expected_revision:state.revision,data}});
    state.revision=result.revision;
    state.dirty=JSON.stringify(data)!==JSON.stringify(snapshot());localSave();
+   if(hasExpenseEntries(data))state.cloudDates.add(data.date);else state.cloudDates.delete(data.date);
    $('#draftState').textContent=state.dirty?'เก็บในเครื่องแล้ว':'ร่างตรงกับฐานกลาง';
   });return state.save;
  }
@@ -87,22 +113,70 @@
   }
  }
  const comparableDraft=data=>JSON.stringify({date:data.date||'',lines:(data.lines||[]).filter(x=>hasExpenseEntries({lines:[x]})).map(({expanded,legacy_original,...row})=>row)});
- function acceptWorkspace(remote){
-  state.revision=remote.revision;useDraft(remote.data);state.dirty=false;state.conflict=false;$('#recoveryPanel').hidden=true;localSave();render();$('#draftState').textContent='ร่างตรงกับฐานกลาง';
+ function acceptWorkspace(remote,date=state.entryDay){
+  state.revision=remote.revision;useDraft({...remote.data,date},true);state.dirty=false;state.conflict=false;$('#recoveryPanel').hidden=true;localSave();render();$('#draftState').textContent='ร่างตรงกับฐานกลาง';
+ }
+ function openDayWorkspace(date,workspace,local=read(dayDraftKey(date))){
+  state.revision=workspace.revision;state.dirty=false;state.conflict=false;
+  let data=workspace.data;
+  if(local?.dirty&&comparableDraft(local.data)!==comparableDraft({...workspace.data,date})){
+   data=local.data;state.dirty=true;state.conflict=local.revision!==workspace.revision;
+   if(state.conflict)state.revision=local.revision;
+  }
+  const pending=readPending(date);
+  if(pending){data={date,lines:pending.lines};notice('มีรายการรอส่ง กดส่งซ้ำเพื่อยืนยัน โดยไม่สร้างบิลซ้ำ');}
+  useDraft({...data,date},true);state.draftLoaded=true;localSave();render();
+  $('#recoveryPanel').hidden=!state.conflict;
+  $('#draftState').textContent=state.conflict?'รอตรวจเทียบ':state.dirty?'ร่างในเครื่อง':'พร้อมบันทึก';
+ }
+ async function switchExpenseDay(date){
+  if(!state.draftLoaded||!isDate(date)||state.busy||state.switching||$('#entryReview').open){
+   $('#entryDate').value=state.entryDay||today();return;
+  }
+  if(date===state.entryDay){void loadPostingDay(true);return;}
+  $('#entryDate').value=state.entryDay;
+  state.switching=true;clearTimeout(state.timer);renderDateLocks();$('#entryLines').inert=true;
+  try{
+   document.activeElement?.blur();
+   localSave();
+   await state.save.catch(()=>{});
+   // A different date can be opened even if the current one is offline or
+   // awaiting a retry. Keep its exact local copy and revision first.
+   if(state.dirty&&!state.conflict&&!readPending()&&navigator.onLine){
+    const data=JSON.parse(JSON.stringify(snapshot())), revision=state.revision;
+    const background=rpc('save_finance_entry_day_draft',{payload:{...dateArgs(data.date),expected_revision:revision,data}}).then(result=>{
+     if(JSON.stringify(read(dayDraftKey(data.date))?.data)!==JSON.stringify(data))return;
+     write(dayDraftKey(data.date),{revision:result.revision,data,dirty:false});
+     if(hasExpenseEntries(data))state.cloudDates.add(data.date);else state.cloudDates.delete(data.date);
+     showDraftDates();
+    }).catch(()=>{}).finally(()=>state.parkedSaves.delete(data.date));
+    state.parkedSaves.set(data.date,background);
+   }
+   await state.parkedSaves.get(date);
+   const local=read(dayDraftKey(date))||(state.legacyLocal?.data.date===date?state.legacyLocal:null);
+   const request=rpc('get_finance_entry_workspace',dateArgs(date));
+   notice('');
+   const workspace=await request.catch(()=>null);
+   openDayWorkspace(date,workspace||{revision:local?.revision??0,data:local?.data||{}},workspace?local:null);
+   if(!workspace){state.dirty=!!local?.dirty;localSave();notice('ยังเชื่อมต่อร่างฐานกลางไม่ได้ · แสดงร่างในเครื่อง');}
+   else if(hasExpenseEntries(workspace.data))state.cloudDates.add(date);else state.cloudDates.delete(date);
+   void loadPostingDay();
+  }catch(e){showError(e);}
+  finally{state.switching=false;render();}
  }
  function refreshDraft(force=false){
   if(state.refreshing)return state.refreshing;
-  if(!state.session||!state.catalog||state.busy||state.conflict||read(key('pending'))||document.hidden||$('#entryReview').open)return Promise.resolve();
+  if(!state.session||!state.catalog||state.busy||state.switching||state.conflict||readPending()||document.hidden||$('#entryReview').open)return Promise.resolve();
   if(!force&&Date.now()-(state.lastDraftCheck||0)<5000)return Promise.resolve();
-  state.lastDraftCheck=Date.now();const revision=state.revision;
+  state.lastDraftCheck=Date.now();const revision=state.revision,date=state.entryDay;
   state.refreshing=(async()=>{
-   const version=await rpc('get_finance_entry_sync_version',{branch_code:branch.code});
+   const version=await rpc('get_finance_entry_sync_version',dateArgs(date));
    if(version.revision===state.revision)return;
-   const remote=await rpc('get_finance_entry_workspace',{branch_code:branch.code});
+   const remote=await rpc('get_finance_entry_workspace',dateArgs(date));
    // A read started before typing/saving must never overwrite that newer work.
-   if(state.busy||read(key('pending'))||state.revision!==revision)return;
+   if(state.busy||state.switching||state.entryDay!==date||readPending()||state.revision!==revision)return;
    if(state.dirty){
-    if(comparableDraft(snapshot())===comparableDraft(remote.data)){state.revision=remote.revision;state.dirty=false;localSave();$('#draftState').textContent='ร่างตรงกับฐานกลาง';return;}
+    if(comparableDraft(snapshot())===comparableDraft({...remote.data,date})){state.revision=remote.revision;state.dirty=false;localSave();$('#draftState').textContent='ร่างตรงกับฐานกลาง';return;}
     state.conflict=true;$('#recoveryPanel').hidden=false;$('#draftState').textContent='รอตรวจเทียบ';return notice('มีร่างใหม่จากอีกเครื่อง ร่างที่แก้อยู่ยังเก็บในเครื่อง กรุณาตรวจเทียบก่อนบันทึก');
    }
    if(document.activeElement?.matches('#entryLines input,#entryLines select,#entryLines textarea,#entryDate'))return;
@@ -110,7 +184,7 @@
   })().catch(error=>{notice('ตรวจร่างล่าสุดไม่สำเร็จ · '+error.message);}).finally(()=>{state.refreshing=null;});return state.refreshing;
  }
  function scheduleDraftCheck(){clearTimeout(state.refreshTimer);if(!document.hidden&&state.session&&state.catalog)state.refreshTimer=setTimeout(async()=>{await refreshDraft();scheduleDraftCheck();},30000);}
- function resumeDraft(){checkExpenseDay();refreshDraft();scheduleDraftCheck();}
+ function resumeDraft(){checkExpenseDay();if(!state.switching)refreshDraft();scheduleDraftCheck();}
  function invalidLine(row,message,field){const error=Error(message);error.lineId=row.id;error.field=field;return error;}
  function field(label,tag,value,attrs,onChange){
   const input=node(tag,attrs);input.value=value??'';
@@ -228,11 +302,17 @@
    remove.textContent='ลบรายการนี้';remove.className='entry-secondary entry-line-delete';
    body.append(node('div',{class:'entry-actions'},[remove,button('✓ เสร็จสิ้น','entry-secondary entry-line-done',()=>{row.expanded=false;changed();render();clearTimeout(state.timer);saveDraft().catch(showError);})]));card.append(body);list.append(card);
   });
-  updateTotal();const pending=read(key('pending'));$('#saveExpenses').textContent=pending?'ลองส่งรายการค้างอีกครั้ง':'บันทึกรายจ่าย';
-  $('#entryLines').inert=!!pending||state.busy;$('#entryDate').disabled=!!pending||state.busy;$('#addEntryLine').disabled=!!pending||state.busy;
-  $('#saveExpenses').disabled=state.busy;
+  updateTotal();showDraftDates();renderDateLocks();
+  const pending=readPending();const locked=!!pending||state.busy||state.switching;
+  $('#entryLines').inert=locked;$('#addEntryLine').disabled=$('#addEntryLineTop').disabled=locked;
+  $('#saveExpenses').disabled=state.busy||state.switching;
  }
- function updateTotal(){$('#batchTotal').textContent='รวม '+money(state.lines.reduce((n,x)=>n+Number(x.line_total||0),0))+' บาท';}
+ function renderDateLocks(){for(const id of ['entryDate','entryPrev','entryNext','entryToday'])$('#'+id).disabled=!state.draftLoaded||state.busy||state.switching;}
+ function updateTotal(){
+  $('#batchTotal').textContent='รวม '+money(state.lines.reduce((n,x)=>n+Number(x.line_total||0),0))+' บาท';
+  const count=state.lines.filter(x=>hasExpenseEntries({lines:[x]})).length;
+  $('#saveExpenses').textContent=readPending()?'ลองส่งรายการค้างอีกครั้ง':count?'บันทึก '+count+' รายการ · '+shortDay(state.entryDay):'บันทึกรายจ่าย';
+ }
  function payloadLines(){
   return state.lines.filter(x=>hasExpenseEntries({lines:[x]})).map(x=>{
    if(!x.description.trim()||!(Number(x.line_total)>0))throw invalidLine(x,'กรอกชื่อรายการและยอดเงินให้ครบ: '+(x.description||'รายการที่ยังไม่ระบุชื่อ'),'line_total');
@@ -248,20 +328,22 @@
   });
  }
  async function saveExpenses(){
-  if(state.busy)return;state.busy=true;clearTimeout(state.timer);$('#confirmEntrySave').disabled=true;document.body.classList.add('busy');
+  if(state.busy||state.switching)return;state.busy=true;clearTimeout(state.timer);$('#confirmEntrySave').disabled=true;document.body.classList.add('busy');
   $('#entryLines').inert=true;$('#entryDate').disabled=$('#addEntryLine').disabled=$('#saveExpenses').disabled=true;
   try{
    await state.save;
-   let pending=read(key('pending'));
+   let pending=readPending();const outboxKey=pendingKey();
    if(!pending){if(state.conflict)throw Error('ตรวจเทียบร่างจากอีกเครื่องก่อนส่ง');await saveDraft();const lines=payloadLines();if(!lines.length)throw Error('เพิ่มรายการรายจ่ายก่อนบันทึก');
-    pending={branch_code:branch.code,date:$('#entryDate').value,request_id:crypto.randomUUID(),expected_revision:state.revision,lines};
-    if(!write(key('pending'),pending))throw Error('เก็บรายการรอส่งในเครื่องไม่ได้ · ยังไม่ได้ส่งรายจ่าย');}
+    pending={branch_code:branch.code,date:state.entryDay,request_id:crypto.randomUUID(),expected_revision:state.revision,lines,draft_scope:'day'};
+    if(!write(outboxKey,pending))throw Error('เก็บรายการรอส่งในเครื่องไม่ได้ · ยังไม่ได้ส่งรายจ่าย');}
    const result=await rpc('record_finance_expenses',{payload:pending});
    if(result.status!=='Success')throw Error('ฐานกลางยังไม่ยืนยัน');
-   localStorage.removeItem(key('pending'));state.revision=result.draft_revision;state.dirty=false;state.lines=[line()];$('#entryDate').value=today();localSave();$('#entryReview').close();
+   state.revision=result.draft_revision;state.dirty=false;state.conflict=false;state.lines=[line()];localSave();
+   localStorage.removeItem(outboxKey);state.cloudDates.delete(pending.date);$('#recoveryPanel').hidden=true;$('#entryReview').close();
    $('#draftState').textContent='บันทึกแล้ว';notice('บันทึกรายจ่ายแล้ว '+pending.lines.length+' รายการ · '+(result.cost_update_queued&&!result.duplicate?'ต้นทุน Big C กำลังอัปเดต':'สำเนาชีตอยู่ในคิว'));state.dayCache.delete(pending.date);
-   if(result.duplicate)try{const workspace=await rpc('get_finance_entry_workspace',{branch_code:branch.code});state.revision=workspace.revision;useDraft(workspace.data);localSave();}catch(_){notice('ยืนยันว่าบันทึกรายจ่ายแล้ว แต่ยังโหลดร่างล่าสุดไม่ได้');}
-  }catch(e){if(e.definitive)localStorage.removeItem(key('pending'));showError(e);}
+   void loadPostingDay(true);
+   if(result.duplicate||pending.draft_scope!=='day')try{const workspace=await rpc('get_finance_entry_workspace',dateArgs(pending.date));state.revision=workspace.revision;useDraft({...workspace.data,date:pending.date},true);localSave();}catch(_){notice('ยืนยันว่าบันทึกรายจ่ายแล้ว แต่ยังโหลดร่างล่าสุดไม่ได้');}
+  }catch(e){if(e.definitive)localStorage.removeItem(pendingKey());showError(e);}
   finally{state.busy=false;document.body.classList.remove('busy');$('#confirmEntrySave').disabled=false;render();}
  }
  const incomeAmounts=[['incomeCash','cash'],['incomeTransfer','transfer'],['incomeGovernment','government']];
@@ -306,7 +388,15 @@
   $('#incomeSummary').textContent=income?'บันทึกแล้ว · '+money(Number(income.cash)+Number(income.transfer)+Number(income.government)+Number(income.other))+' บาท':'ยังไม่ได้บันทึก';
   toggleIncome(!income);
  }
- async function day(date,force=false){if(!force&&state.dayCache.has(date))return state.dayCache.get(date);const result=await rpc('get_branch_finance_day',{branch_code:branch.code,target_date:date});state.dayCache.set(date,result);return result;}
+ async function day(date,force=false){
+  const cached=state.dayCache.get(date);
+  if(!force&&cached&&Date.now()-cached.at<30000)return cached.data||cached.promise;
+  const entry={at:Date.now()};
+  entry.promise=rpc('get_branch_finance_day',{branch_code:branch.code,target_date:date}).then(data=>{
+   entry.data=data;return data;
+  }).catch(e=>{if(state.dayCache.get(date)===entry)state.dayCache.delete(date);throw e;});
+  state.dayCache.set(date,entry);return entry.promise;
+ }
  function incomeLock(){
   const pending=read(key('income-pending'));
   const locked=!!pending||!!state.incomeBusy||!!state.incomeLoading||!state.incomeLoaded||state.incomeConflict;
@@ -396,12 +486,12 @@
    historyRequest++;
    const url=new URL(location.href);url.searchParams.set('view',name);url.searchParams.delete('date');url.searchParams.delete('month');history.replaceState(null,'',url);
    if(!$('#incomeCard').hidden&&!state.incomeLoaded)loadIncome();
+   void loadPostingDay();
   }
  }
- function addExpenseForDay(){
-  const date=$('#historyDate').value,pending=read(key('pending')),hasDraft=hasExpenseEntries(snapshot());
-  if((pending||hasDraft)&&$('#entryDate').value!==date){view('entry');return notice('มีร่างรายจ่ายวันที่ '+$('#entryDate').value+' อยู่ กรุณาบันทึกร่างนี้ก่อนเพิ่มของวันอื่น');}
-  if(!pending&&$('#entryDate').value!==date){$('#entryDate').value=date;changed();}view('entry');$('#entryDate').scrollIntoView({block:'center'});
+ async function addExpenseForDay(){
+  const date=$('#historyDate').value;
+  view('entry');await switchExpenseDay(date);$('#entryDate').scrollIntoView({block:'center'});
  }
  function editDayIncome(date,result){
   if(read(key('income-pending')))return notice('ยืนยันรายรับที่รอส่งก่อนเปลี่ยนวันที่');
@@ -412,6 +502,29 @@
   const article=node('article',{class:'day-bill '+(bill.status==='confirmed'?'':'voided')});article.append(node('header',{},[node('strong',{text:money(bill.total_amount)+' บาท'}),node('span',{text:[bill.status==='confirmed'?'บันทึกแล้ว':'ยกเลิก',bill.accounting_class==='capital'?'เงินลงทุน':'',bill.receiving_status==='pending'?'รอรับสินค้า':bill.receiving_status==='received'?'รับแล้ว':bill.payment_method].filter(Boolean).join(' · ')})]));
   const ol=node('ol');(bill.lines||[]).forEach(x=>ol.append(node('li',{},[node('div',{class:'day-line'},[node('strong',{text:x.description}),node('b',{text:money(x.amount)})]),node('small',{text:[Number(x.quantity)?x.quantity+' '+(x.unit||''):'',x.supplier].filter(Boolean).join(' · ')})])));
   article.append(ol);return article;
+ }
+ let postingRequest=0;
+ async function loadPostingDay(force=false){
+  const date=state.entryDay;if(!date)return;
+  const request=++postingRequest,list=$('#postedExpenseLines'),summary=$('#postedExpenseSummary');
+  list.replaceChildren();summary.textContent='กำลังโหลดรายการที่บันทึกแล้ว…';
+  try{
+   const result=await day(date,force);
+   if(request!==postingRequest||date!==state.entryDay)return;
+   const bills=(result.expenses||[]).filter(bill=>bill.status==='confirmed');
+   const count=bills.reduce((n,bill)=>n+(bill.lines||[]).length,0);
+   if(!bills.length){summary.textContent='ยังไม่มีรายจ่ายที่บันทึกในวันนี้';return;}
+   summary.textContent='บันทึกแล้ว '+count+' รายการ · '+money(bills.reduce((n,bill)=>n+Number(bill.total_amount),0))+' บาท';
+   const preview=node('ol',{class:'posted-preview'});
+   bills.flatMap(bill=>bill.lines||[]).slice(0,2).forEach(row=>preview.append(node('li',{},[node('span',{text:row.description}),node('b',{text:money(row.amount)})])));
+   const more=node('details',{class:'posted-details'},[node('summary',{text:'ดูทั้งหมด '+count+' รายการ'})]);
+   list.append(preview,more);
+   more.addEventListener('toggle',()=>{if(more.open&&more.childElementCount===1)more.append(...bills.map(dayBill));preview.hidden=more.open;});
+  }catch(e){
+   if(request!==postingRequest||date!==state.entryDay)return;
+   summary.textContent='โหลดรายการที่บันทึกแล้วไม่สำเร็จ';
+   list.append(button('โหลดใหม่','entry-secondary',()=>loadPostingDay(true)));
+  }
  }
  async function loadDay(){
   const request=++historyRequest,mode=historyMode,date=$(mode==='month'?'#historyMonth':'#historyDate').value;
@@ -464,7 +577,8 @@
    }
    $('#legacyLink').onclick=event=>{if(!beforeNavigate())event.preventDefault();};
    if(Object.keys(localStorage).some(k=>k.startsWith(branch.code==='TAWANA'?'BOY_TAWANA_DRAFT_':branch.code==='BIGC-CENTRAL-PATTAYA'?'BOY_BIGC_EXPENSE_DRAFT_':'boy-'+branch.slug+'-draft:')||k.startsWith('boy-'+branch.slug+'-outbox:')||k.startsWith('BOY_CENTRAL_DAILY:'+branch.code+':request:')))$('#legacyRecovery').hidden=false;
-   const [workspace,cat]=await Promise.all([rpc('get_finance_entry_workspace',{branch_code:branch.code}),catalog()]);state.branchId=workspace.branch_id;state.revision=workspace.revision;state.catalog=cat;
+   const [workspace,cat]=await Promise.all([rpc('get_finance_entry_workspace',dateArgs(null)),catalog()]);state.branchId=workspace.branch_id;state.catalog=cat;
+   state.cloudDates=new Set((workspace.draft_dates||[]).filter(isDate));
    // Explicitly reveal this subtree only after the branch-authorized response;
    // WebKit may retain inherited hidden visibility after removing the auth style.
    document.documentElement.dataset.financeReady='true';
@@ -472,26 +586,42 @@
    cat.suppliers.forEach(x=>$('#entrySupplierOptions').append(node('option',{value:x.name})));
    window.BOY_EXPENSE_APP.configureCategories({branchCode:branch.code,categories:async()=>state.catalog.categories,rpc,
     onCreated:async(result,context)=>{state.catalog.categories=result.categories.filter(x=>x.category_type==='item');write(key('catalog'),{schema:2,data:state.catalog,at:Date.now()},true);const row=state.lines.find(x=>x.id===context.lineId);if(row&&result.categories.some(x=>x.id===result.id)){row.category_id=result.parent_id||result.id;row.subcategory_id=result.parent_id?result.id:'';}changed();render();}});
-   const local=read(key('draft')),pending=read(key('pending'));let data=workspace.data;
-   if(local?.dirty&&JSON.stringify(local.data)!==JSON.stringify(workspace.data)){data=local.data;if(local.revision!==workspace.revision){state.conflict=true;$('#recoveryPanel').hidden=false;}state.dirty=true;}
-   if(pending){data={date:pending.date,lines:pending.lines};notice('มีรายการรอส่ง กดส่งซ้ำเพื่อยืนยัน โดยไม่สร้างบิลซ้ำ');}
-   useDraft(data,!!pending||state.conflict);state.draftLoaded=true;state.observedDay=today();localSave();render();backups();$('#draftState').textContent=state.conflict?'รอตรวจเทียบ':state.dirty?'ร่างในเครื่อง':'พร้อมบันทึก';
+   const legacyLocal=read(key('draft'));
+   state.legacyLocal=isDate(legacyLocal?.data?.date)&&hasExpenseEntries(legacyLocal.data)?legacyLocal:null;
+   const pending=read(key('pending'));
+   const prefix=key('pending:');
+   const pendingDays=Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length)).filter(isDate).sort().reverse();
+   const cloudDay=workspace.selected_date||workspace.data?.date;
+   const legacyDay=state.legacyLocal&&!read(dayDraftKey(state.legacyLocal.data.date))?state.legacyLocal.data.date:null;
+   const linkedDate=query.get('view')==='history'?null:query.get('date');
+   const date=[linkedDate,pending?.date,pendingDays[0],legacyDay,cloudDay,localDays()[0],today()].find(isDate);
+   let active=workspace;
+   if(date!==cloudDay)active=await rpc('get_finance_entry_workspace',dateArgs(date));
+   openDayWorkspace(date,active,read(dayDraftKey(date))||(date===legacyDay?state.legacyLocal:null));
+   state.observedDay=today();backups();
    $('#saveExpenses').disabled=false;
    $('#incomeCard').hidden=workspace.revenue_mode!=='manual'||workspace.can_record_income===false;$('#governmentField').hidden=branch.code==='TAWANA';
    if(query.get('view')==='history'){
     if(/^\d{4}-\d{2}-\d{2}$/.test(query.get('date')||''))$('#historyDate').value=query.get('date');
     if(/^\d{4}-(0[1-9]|1[0-2])$/.test(query.get('month')||'')){$('#historyMonth').value=query.get('month');setHistoryMode('month',false);}
     view('history');
-   }else if(!$('#incomeCard').hidden)await loadIncome();
+   }else{void loadPostingDay();if(!$('#incomeCard').hidden)await loadIncome();}
    scheduleDraftCheck();
   }catch(e){showError(e);$('#draftState').textContent='เชื่อมต่อไม่สำเร็จ';$('#entryNotice').append(document.createElement('br'),button('ลองเชื่อมต่อใหม่','entry-secondary',()=>{state.started=false;start();}));
    if(!state.session)$('#entryNotice').append(node('a',{href:'burger.html?online=1&next='+encodeURIComponent('expenses.html?branch='+branch.code),text:'เข้าสู่ระบบออนไลน์'}));
   }
  }
- $('#entryDate').onchange=changed;
- $('#saveExpenses').disabled=$('#addEntryLine').disabled=true;
- $('#addEntryLine').onclick=()=>{state.lines.forEach(x=>x.expanded=false);state.lines.push(line());changed();render();};
- $('#saveExpenses').onclick=()=>{try{const pending=state.session&&read(key('pending'));const lines=pending?.lines||payloadLines();if(!lines.length)throw Error('เพิ่มรายการก่อนบันทึก');$('#entryReviewSummary').textContent=(pending?.date||$('#entryDate').value)+' · '+lines.length+' รายการ · '+money(lines.reduce((n,x)=>n+Number(x.line_total),0))+' บาท';$('#entryReview').showModal();}catch(e){showError(e);}};
+ $('#entryDate').onchange=()=>switchExpenseDay($('#entryDate').value);
+ function moveExpenseDay(delta){const date=new Date(state.entryDay+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+delta);return switchExpenseDay(date.toISOString().slice(0,10));}
+ $('#entryPrev').onclick=()=>moveExpenseDay(-1);$('#entryNext').onclick=()=>moveExpenseDay(1);$('#entryToday').onclick=()=>switchExpenseDay(today());
+ $('#saveExpenses').disabled=$('#addEntryLine').disabled=$('#addEntryLineTop').disabled=true;renderDateLocks();
+ function addEntryLine(){
+  const count=state.lines.length;
+  if(count!==1||hasExpenseEntries(snapshot())){state.lines.forEach(x=>x.expanded=false);state.lines.push(line());changed();render();}
+  $('#entryLines').lastElementChild?.querySelector('[data-product],input')?.focus();
+ }
+ $('#addEntryLine').onclick=$('#addEntryLineTop').onclick=addEntryLine;
+ $('#saveExpenses').onclick=()=>{try{const pending=state.session&&readPending();const lines=pending?.lines||payloadLines();if(!lines.length)throw Error('เพิ่มรายการก่อนบันทึก');$('#entryReviewSummary').textContent=(pending?.date||state.entryDay)+' · '+lines.length+' รายการ · '+money(lines.reduce((n,x)=>n+Number(x.line_total),0))+' บาท';$('#entryReview').showModal();}catch(e){showError(e);}};
  $('#confirmEntrySave').onclick=saveExpenses;$('#cancelEntryReview').onclick=()=>$('#entryReview').close();
  $('#incomeHeading').onclick=()=>toggleIncome($('#incomeFields').hidden);$('#incomeDate').onchange=loadIncome;$('#saveIncome').onclick=saveIncome;
  for(const [id] of incomeAmounts)$('#'+id).oninput=saveIncomeDraft;
@@ -503,10 +633,10 @@
  $('#historyByMonth').onclick=()=>{if(historyMode!=='month'){$('#historyMonth').value=$('#historyDate').value.slice(0,7)||today().slice(0,7);setHistoryMode('month');}};
  $('#addDayExpense').onclick=addExpenseForDay;$('#closeHistoryIncome').onclick=()=>$('#historyIncomeDialog').close();
  $('#historyIncomeDialog').addEventListener('close',()=>{$('#incomeDate').readOnly=false;$('#incomeSlot').append($('#incomeCard'));});
- $('#useCloudDraft').onclick=async()=>{try{if(state.busy||read(key('pending')))throw Error('ยืนยันรายการที่รอส่งก่อนเปิดร่างฐานกลาง');const remote=await rpc('get_finance_entry_workspace',{branch_code:branch.code});backup(snapshot());acceptWorkspace(remote);notice('เปิดร่างฐานกลางแล้ว สำเนาร่างก่อนหน้ายังอยู่ด้านล่าง');}catch(e){showError(e);}};
+ $('#useCloudDraft').onclick=async()=>{try{if(state.busy||state.switching||readPending())throw Error('ยืนยันรายการที่รอส่งก่อนเปิดร่างฐานกลาง');const date=state.entryDay,remote=await rpc('get_finance_entry_workspace',dateArgs(date));if(state.entryDay!==date||state.switching)return;backup(snapshot());acceptWorkspace(remote);notice('เปิดร่างฐานกลางแล้ว สำเนาร่างก่อนหน้ายังอยู่ด้านล่าง');}catch(e){showError(e);}};
  $('#refreshDraft').onclick=()=>refreshDraft(true);
  window.doSync=changed;window.addEventListener('pagehide',localSave);
- window.addEventListener('online',()=>{if(state.session&&state.dirty&&!read(key('pending')))saveDraft().catch(showError);});
+ window.addEventListener('online',()=>{if(state.session&&state.draftLoaded){if(state.dirty&&!state.switching&&!readPending())saveDraft().catch(showError);void loadPostingDay(true);}});
  window.addEventListener('pageshow',resumeDraft);window.addEventListener('focus',resumeDraft);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeDraft();else clearTimeout(state.refreshTimer);});
  if(window.BOY_AUTH_CONTEXT)start();else window.addEventListener('boy-auth-ready',start,{once:true});

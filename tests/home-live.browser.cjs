@@ -9,7 +9,7 @@ const origin = 'https://home.fixture';
 const day = '2026-11-24';
 const uid = 'home-test-user';
 const localDraft = `BOY_ENTRY_V1:TAWANA:${uid}:draft`;
-const localPending = `BOY_ENTRY_V1:TAWANA:${uid}:pending`;
+const localPending = `BOY_ENTRY_V1:TAWANA:${uid}:pending:2026-11-23`;
 const seed = {
   [localDraft]: { revision: 9, dirty: true, data: { date: '2026-11-23', lines: [{ id: 'l1', description: 'ร่างห้ามหาย' }] } },
   [localPending]: { request_id: 'fixture-request', date: '2026-11-23', lines: [{ description: 'รายการรอยืนยัน', line_total: 33 }] },
@@ -193,7 +193,7 @@ async function assertNoOverflow(page) {
     const draftLink = full.page.locator('#home-tasks a[href*="expenses.html"]').first();
     assert.ok((await draftLink.getAttribute('href')).includes('branch=TAWANA'));
     await draftLink.click();
-    await full.page.waitForURL('**/expenses.html?branch=TAWANA');
+    await full.page.waitForURL('**/expenses.html?branch=TAWANA&date=2026-11-23');
     assert.deepEqual(await getDrafts(full.page), snapshot, 'departure to expense editor leaves existing values untouched');
     assert.deepEqual(full.errors, []);
     await full.context.close();

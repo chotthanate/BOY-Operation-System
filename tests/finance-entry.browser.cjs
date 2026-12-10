@@ -15,24 +15,28 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
  if(sharedBackend)await page.exposeFunction('__sharedRpc',sharedBackend);
  if(now)await page.clock.install({time:new Date(now)});
  await page.addInitScript(({cat,branch,seed,holdWorkspace})=>{
-  window.__calls=[];window.__saved=[];window.__rev=0;window.__income=null;window.__draft={};window.__fail=false;
+  window.__calls=[];window.__saved=[];window.__rev=0;window.__income=null;window.__draft={};window.__fail=false;window.__drafts={};window.__publicBills={};
   window.confirm=()=>true;if(!sessionStorage.getItem('__fixtureSeeded')){for(const [k,v] of Object.entries(seed))localStorage.setItem(k,JSON.stringify(v));sessionStorage.setItem('__fixtureSeeded','1');}
   const manual=['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch);
   window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:'owner'}}}})},schema:()=>({rpc:async(name,args)=>{
    window.__calls.push({name,args});const p=args.payload;
-   if(window.__sharedRpc&&['get_finance_entry_workspace','get_finance_entry_sync_version','save_finance_entry_draft'].includes(name))return window.__sharedRpc(name,args);
+   if(window.__sharedRpc&&['get_finance_entry_workspace','get_finance_entry_sync_version','save_finance_entry_day_draft'].includes(name))return window.__sharedRpc(name,args);
    if(name==='get_daily_catalog')return{data:args.known_version===cat.version?{version:cat.version,not_modified:true}:cat};
    if(name==='create_expense_category'){const created={id:'created-sub',name:p.name,parent_id:p.parent_id,category_type:'item'};cat.categories.push(created);return{data:{...created,categories:cat.categories}};}
-   if(name==='get_finance_entry_workspace')return holdWorkspace?new Promise(()=>{}):{data:{branch_id:'branch',revision:window.__rev,data:window.__draft,revenue_mode:manual?'manual':'pos_shift'}};
-   if(name==='get_finance_entry_sync_version')return{data:{revision:window.__rev}};
+   if(name==='get_finance_entry_workspace'){
+    const dates=Object.keys(window.__drafts).filter(d=>window.__drafts[d].data.lines?.some(x=>x.description||x.quantity||x.line_total)).reverse();
+    const active=window.__drafts[args.target_date||dates[0]]||{revision:0,data:{}};
+    return holdWorkspace?new Promise(()=>{}):{data:{branch_id:'branch',...active,selected_date:args.target_date||dates[0],draft_dates:dates,revenue_mode:manual?'manual':'pos_shift'}};
+   }
+   if(name==='get_finance_entry_sync_version')return{data:{revision:window.__drafts[args.target_date]?.revision||0}};
    if(name==='get_branch_expense_month')return{data:{expenses:100,investment:25,line_count:2,days:[
     {date:args.target_month,bills:[{status:'confirmed',total_amount:100,accounting_class:'operating',lines:[{description:'รายการรายเดือน',amount:100}]}]},
     {date:args.target_month.slice(0,7)+'-02',bills:[{status:'confirmed',total_amount:25,accounting_class:'capital',lines:[{description:'ค่าก่อสร้าง',amount:25}]}]}
    ]}};
-   if(name==='save_finance_entry_draft'){if(p.expected_revision!==window.__rev)return{error:{code:'P0001',message:'ร่างถูกแก้จากอีกเครื่อง'}};window.__draft=p.data;return{data:{revision:++window.__rev}};}
-   if(name==='record_finance_expenses'){if(window.__fail){window.__fail=false;return{error:{code:'57014',message:'canceling statement due to statement timeout'}};}window.__saved.push(p);window.__draft={};return{data:{status:'Success',draft_revision:++window.__rev,transaction_ids:['fixture'],cost_update_queued:branch==='TAWANA'}};}
+   if(name==='save_finance_entry_day_draft'){const rev=window.__drafts[p.target_date]?.revision||0;if(p.expected_revision!==rev)return{error:{code:'P0001',message:'ร่างถูกแก้จากอีกเครื่อง'}};window.__drafts[p.target_date]={revision:rev+1,data:p.data};return{data:{revision:rev+1}};}
+   if(name==='record_finance_expenses'){if(window.__fail){window.__fail=false;return{error:{code:'57014',message:'canceling statement due to statement timeout'}};}window.__saved.push(p);const rev=(window.__drafts[p.date]?.revision||0)+1;window.__drafts[p.date]={revision:rev,data:{}};return{data:{status:'Success',draft_revision:rev,transaction_ids:['fixture'],cost_update_queued:branch==='TAWANA'}};}
    if(name==='save_branch_manual_income'){window.__income={cash:p.cash,transfer:p.transfer,government:p.government,other:p.other,other_entries:p.other_entries,revision:(window.__income?.revision||0)+1};return{data:{status:'Success',income:window.__income}};}
-   if(name==='get_branch_finance_day')return{data:{income:window.__income,revenue_mode:manual?'manual':'pos_shift',pos_income:100,expenses:window.__saved.filter(p=>p.date===args.target_date).map((p,i)=>({id:String(i),status:'confirmed',total_amount:p.lines.reduce((n,x)=>n+x.line_total,0),receiving_status:p.lines[0].receiving_mode==='delivery'?'pending':'received',lines:p.lines.map(x=>({description:x.description,amount:x.line_total,quantity:x.quantity,unit:'กก.',supplier:x.supplier_name}))}))}};
+   if(name==='get_branch_finance_day')return{data:{income:window.__income,revenue_mode:manual?'manual':'pos_shift',pos_income:100,expenses:[...(window.__publicBills[args.target_date]||[]),...window.__saved.filter(p=>p.date===args.target_date).map((p,i)=>({id:String(i),status:'confirmed',total_amount:p.lines.reduce((n,x)=>n+x.line_total,0),receiving_status:p.lines[0].receiving_mode==='delivery'?'pending':'received',lines:p.lines.map(x=>({description:x.description,amount:x.line_total,quantity:x.quantity,unit:'กก.',supplier:x.supplier_name}))}))]}};
    throw Error('unmocked rpc '+name);
   }})})};
  },{cat:purchase,branch,seed,holdWorkspace});
@@ -49,14 +53,15 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
  await page.goto('https://entry.fixture/expenses.html?branch='+branch+search);if(authorized&&!holdWorkspace)await page.waitForFunction(()=>window.BOY_FINANCE_ENTRY?.state.catalog&&document.querySelector('.expense-card'),null,{timeout:5000}).catch(async e=>{console.error(errors,await page.locator('#entryNotice').textContent(),await page.evaluate(()=>window.__calls));throw e;});
  return{page,errors};
 }
-async function fill(page){
- await page.locator('[data-product]').fill('แตงโม');await page.locator('[data-product]').press('Tab');
- await page.locator('[data-field="quantity"]').fill('2');await page.locator('[data-field="line_total"]').fill('100');
+async function fill(page,index=0){
+ const row=page.locator('#entryLines .expense-card').nth(index);
+ await row.locator('[data-product]').fill('แตงโม');await row.locator('[data-product]').press('Tab');
+ await row.locator('[data-field="quantity"]').fill('2');await row.locator('[data-field="line_total"]').fill('100');
  // WebKit can defer the inherited auth-visibility repaint after replacing the
  // product card; exercise the screen only after a rendered frame.
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
- await page.locator('[data-field="receiving_mode"]').selectOption('delivery');
- assert.equal(await page.locator('[data-field="supplier_name"]').inputValue(),'ผู้ขายเดียว');assert.equal(await page.locator('[data-field="subcategory_id"]').inputValue(),'sub');
+ await row.locator('[data-field="receiving_mode"]').selectOption('delivery');
+ assert.equal(await row.locator('[data-field="supplier_name"]').inputValue(),'ผู้ขายเดียว');assert.equal(await row.locator('[data-field="subcategory_id"]').inputValue(),'sub');
 }
 (async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE});try{
  {
@@ -101,14 +106,16 @@ async function fill(page){
  for(const branch of ['TAWANA','BURGER','GRILL','BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA'])for(const width of [390,1440]){
   const{page,errors}=await setup(browser,branch,width),today=await page.locator('#entryDate').inputValue();
   assert.equal(await page.locator('#incomeCard').isVisible(),['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch));
-  await fill(page);await page.locator('#entryDate').fill('2099-06-01');await page.locator('#entryDate').press('Tab');assert.equal(await page.locator('[data-field="line_total"]').inputValue(),'100');
+  await page.locator('#entryDate').fill('2099-06-01');await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2099-06-01'&&!BOY_FINANCE_ENTRY.state.switching);await fill(page);
   await page.locator('.entry-line-done').click();assert.equal(await page.locator('.entry-line-body').isVisible(),false);await page.locator('.entry-line-toggle').click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,branch+' overflow '+width);
   await page.screenshot({path:'/private/tmp/finance-entry-'+branch+'-'+width+'.png',fullPage:true});
   await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();await page.waitForFunction(()=>window.__saved.length===1);
-  assert.equal(await page.locator('#entryDate').inputValue(),today);assert.equal(await page.locator('[data-product]').inputValue(),'');
+  assert.equal(await page.locator('#entryDate').inputValue(),'2099-06-01');assert.equal(await page.locator('[data-product]').inputValue(),'');
+  await page.locator('#postedExpenseSummary').getByText(/บันทึกแล้ว 1 รายการ/).waitFor();
   assert.equal(await page.evaluate(()=>__saved[0].lines[0].receiving_mode),'delivery');
   assert.equal(await page.evaluate(()=>__saved[0].lines[0].supplier_id),'supplier');
+  await page.locator('#entryToday').click();await page.waitForFunction(date=>BOY_FINANCE_ENTRY.state.entryDay===date&&!BOY_FINANCE_ENTRY.state.switching,today);
   await fill(page);await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();await page.waitForFunction(()=>window.__saved.length===2);
   if(['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch)){
    await page.locator('#incomeCash').fill('500');
@@ -128,8 +135,8 @@ async function fill(page){
    await page.locator('#incomeCash').fill('600');await page.locator('#saveIncome').click();await page.waitForFunction(()=>window.__income.cash===600);assert.equal(await page.evaluate(()=>__saved.length),2);
    assert.equal(await page.evaluate(()=>__income.other),125.25);
   }
-  await page.locator('[data-view="history"]').click();await page.locator('#historyDate').fill('2099-06-01');await page.locator('#reloadDay').click();await page.locator('.day-bill').waitFor();
-  assert.equal(await page.locator('.day-bill li').count(),1);assert.match(await page.locator('.day-bill').textContent(),/แตงโม/);
+  await page.locator('[data-view="history"]').click();await page.locator('#historyDate').fill('2099-06-01');await page.locator('#reloadDay').click();await page.locator('#dayEntries .day-bill').waitFor();
+  assert.equal(await page.locator('#dayEntries .day-bill li').count(),1);assert.match(await page.locator('#dayEntries .day-bill').textContent(),/แตงโม/);
   if(['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch)){
    assert.match(await page.locator('.day-other-income').textContent(),/ค่าบริการ.*125.25/);
    await page.locator('#daySummary button').click();assert.equal(await page.locator('#historyIncomeDialog').isVisible(),true);
@@ -139,11 +146,42 @@ async function fill(page){
    assert.equal(await page.locator('#historyView').isVisible(),true);assert.equal(await page.locator('#entryView').isVisible(),false);assert.equal(await page.evaluate(()=>__saved.length),2);
   }else assert.equal(await page.locator('#daySummary button').count(),0,'POS income must not be editable');
   if(branch==='TAWANA'&&width===390)await page.screenshot({path:'/private/tmp/finance-history-390.png',fullPage:true});
-  await page.locator('#addDayExpense').click();assert.equal(await page.locator('#entryDate').inputValue(),'2099-06-01');
+  await page.locator('#addDayExpense').click();await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2099-06-01'&&!BOY_FINANCE_ENTRY.state.switching);assert.equal(await page.locator('#entryDate').inputValue(),'2099-06-01');
   assert.equal(await page.locator('[data-product]').inputValue(),'');assert.equal(await page.evaluate(()=>__saved.length),2);
   await page.locator('[data-view="entry"]').click();assert.equal(await page.locator('[data-product]').inputValue(),'');
   await page.locator('#branchMenu').click();assert.equal(await page.locator('#expenseNavigation a[href^="expenses.html?branch="]').count(),5);
   assert.deepEqual(errors,[]);await page.close();console.log(branch+' '+width+': separate saves, posting date, delivery, history and layout passed');
+ }
+ {
+  const day1='2099-11-30',day2='2099-12-01';
+  const {page,errors}=await setup(browser,'TAWANA',390);
+  const selectDay=async date=>{await page.locator('#entryDate').fill(date);await page.waitForFunction(d=>BOY_FINANCE_ENTRY.state.entryDay===d&&!BOY_FINANCE_ENTRY.state.switching,date);};
+  await page.evaluate(d=>__publicBills[d]=[{id:'previous',status:'confirmed',total_amount:100,lines:Array.from({length:10},(_,i)=>({description:'เดิม '+(i+1),amount:10}))}],day1);
+  await selectDay(day1);
+  await page.locator('#postedExpenseSummary').getByText(/บันทึกแล้ว 10 รายการ/).waitFor();
+  await page.locator('.posted-details summary').click();await page.locator('#postedExpenseLines .day-bill li').last().waitFor();assert.equal(await page.locator('#postedExpenseLines .day-bill li').count(),10);
+  await page.locator('#addEntryLineTop').click();
+  await fill(page);await page.locator('#addEntryLine').click();await fill(page,1);
+  await page.locator('#entryNext').click();await page.waitForFunction(d=>BOY_FINANCE_ENTRY.state.entryDay===d&&!BOY_FINANCE_ENTRY.state.switching,day2);
+  await page.locator('#postedExpenseSummary').getByText(/ยังไม่มีรายจ่าย/).waitFor();
+  assert.equal(await page.locator('[data-product]').inputValue(),'');
+  await fill(page);
+  await page.locator('#entryPrev').click();await page.waitForFunction(d=>BOY_FINANCE_ENTRY.state.entryDay===d&&!BOY_FINANCE_ENTRY.state.switching,day1);
+  assert.equal(await page.locator('#entryLines .expense-card').count(),2);
+  assert.match(await page.locator('#saveExpenses').textContent(),/บันทึก 2 รายการ.*30/);
+  await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();
+  await page.locator('#postedExpenseSummary').getByText(/บันทึกแล้ว 12 รายการ/).waitFor();
+  assert.equal(await page.evaluate(()=>__saved[0].lines.length),2);
+  assert.equal(await page.evaluate(d=>__publicBills[d][0].lines.length,day1),10);
+  assert.equal(await page.locator('#entryDate').inputValue(),day1);
+  await selectDay(day2);assert.equal(await page.locator('[data-product]').inputValue(),'แตงโม');
+  const serverDrafts=await page.evaluate(()=>structuredClone(__drafts));
+  await page.addInitScript(drafts=>{Object.defineProperty(window,'__drafts',{configurable:true,get:()=>drafts,set:()=>{}});},serverDrafts);
+  await page.reload();await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.draftLoaded);
+  assert.equal(await page.locator('#entryDate').inputValue(),day2);
+  assert.equal(await page.locator('[data-product]').inputValue(),'แตงโม');
+  assert.deepEqual(errors,[]);await page.close();
+  console.log('selected date: 10 old lines stay untouched, 2 append together, alternate draft survives reload');
  }
  const draftKey='BOY_ENTRY_V1:TAWANA:owner:draft',pendingKey='BOY_ENTRY_V1:TAWANA:owner:pending';
  const seedDraft={revision:4,dirty:true,data:{date:'2026-11-23',lines:[{description:'ร่างที่ยังไม่ได้โหลด',line_total:72}]}};
@@ -230,8 +268,11 @@ async function fill(page){
  assert.equal(await page.evaluate(()=>__calls.find(x=>x.name==='get_daily_catalog').args.known_version),null,'old-shaped cache must revalidate in one request');
  await page.locator('#addDayExpense').click();await fill(page);assert.equal(await page.locator('[data-field="category_id"]').inputValue(),'cat');
  await page.locator('[data-view="history"]').click();await page.locator('#historyDate').fill('2099-06-02');await page.locator('#reloadDay').click();await page.locator('#addDayExpense').click();
- assert.equal(await page.locator('#entryDate').inputValue(),'2099-06-01');assert.equal(await page.locator('[data-product]').inputValue(),'แตงโม');
- assert.match(await page.locator('#entryNotice').textContent(),/มีร่างรายจ่ายวันที่/);await page.close();console.log('history deep link, old cache upgrade and unsaved expense protection passed');
+ await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2099-06-02'&&!BOY_FINANCE_ENTRY.state.switching);
+ assert.equal(await page.locator('[data-product]').inputValue(),'');
+ await page.locator('#otherExpenseDrafts button').click();await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2099-06-01'&&!BOY_FINANCE_ENTRY.state.switching);
+ assert.equal(await page.locator('[data-product]').inputValue(),'แตงโม');
+ await page.close();console.log('history deep link, old cache upgrade and date-bound draft passed');
  for(const branch of ['TAWANA','BURGER','GRILL','BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA']){
   const draftKey='BOY_ENTRY_V1:'+branch+':owner:draft',pendingKey='BOY_ENTRY_V1:'+branch+':owner:pending';
   for(const partial of [false,true]){
@@ -242,9 +283,9 @@ async function fill(page){
    const calls=await page.evaluate(()=>__calls.length);
    await page.clock.setFixedTime(new Date('2026-11-23T17:01:00Z'));
    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-   assert.equal(await page.locator('#entryDate').inputValue(),partial?'2026-11-23':'2026-11-24');
-   assert.equal(await page.evaluate(()=>JSON.stringify(BOY_FINANCE_ENTRY.state.lines)),original);
-   assert.equal(await page.evaluate(n=>__calls.slice(n).every(x=>x.name==='get_finance_entry_sync_version'),calls),true,'midnight wake may check metadata but must not post or reload catalog');
+   await page.waitForFunction(date=>BOY_FINANCE_ENTRY.state.entryDay===date&&!BOY_FINANCE_ENTRY.state.switching,partial?'2026-11-23':'2026-11-24');
+   if(partial)assert.equal(await page.evaluate(()=>JSON.stringify(BOY_FINANCE_ENTRY.state.lines)),original);
+   assert.equal(await page.evaluate(n=>__calls.slice(n).every(x=>['get_finance_entry_sync_version','get_finance_entry_workspace','get_branch_finance_day'].includes(x.name)),calls),true,'midnight wake must not post or reload catalog');
    await page.reload();await page.waitForFunction(()=>window.BOY_FINANCE_ENTRY?.state.catalog&&document.querySelector('.expense-card'));
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    assert.equal(await page.locator('#entryDate').inputValue(),partial?'2026-11-23':'2026-11-24');
@@ -260,7 +301,10 @@ async function fill(page){
  }
  const partialSeed={'BOY_ENTRY_V1:TAWANA:owner:draft':{revision:0,dirty:true,data:{date:'2026-11-23',lines:[{id:'quantity-only',quantity:'3'}]}}};
  ({page}=await setup(browser,'TAWANA',390,partialSeed,true,'&view=history&date=2026-11-24','2026-11-23T17:01:00Z'));
- await page.locator('#addDayExpense').click();assert.equal(await page.locator('#entryDate').inputValue(),'2026-11-23');assert.equal(await page.locator('[data-field="quantity"]').inputValue(),'3');
+ await page.locator('#addDayExpense').click();await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2026-11-24'&&!BOY_FINANCE_ENTRY.state.switching);
+ assert.equal(await page.locator('[data-field="quantity"]').inputValue(),'');
+ await page.locator('#otherExpenseDrafts button').click();await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2026-11-23'&&!BOY_FINANCE_ENTRY.state.switching);
+ assert.equal(await page.locator('[data-field="quantity"]').inputValue(),'3');
  await page.close();console.log('quantity-only partial draft cannot be redated by history navigation');
  {const shared={revision:6,data:{date:'2026-11-23',lines:Array.from({length:6},(_,i)=>({id:'shared-'+i,description:'เดิม '+(i+1),line_total:'10',custom_expense:true,category_id:'cat',expanded:false}))}};
  const backend=async(name,args)=>{

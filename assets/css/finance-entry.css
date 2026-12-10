@@ -33,6 +33,23 @@ html[data-finance-ready="true"] .entry-shell{visibility:visible}
 .day-other-income li span:last-child{flex:none}
 .history-date-controls{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;align-items:end;margin:12px 0}
 .history-date-controls .entry-date{display:grid;gap:4px;margin:0}
+.posting-date-label{display:block;font-size:14px;color:var(--muted);margin-bottom:5px}
+.posting-date-controls{display:grid;grid-template-columns:44px minmax(0,1fr) 44px auto;gap:6px;max-width:460px;margin-bottom:12px}
+.posting-date-controls button{padding:6px 9px;min-height:44px;white-space:nowrap}
+.posting-date-controls input{min-width:0;width:100%;min-height:44px;padding:6px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.posting-drafts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.posting-drafts button{min-height:44px;padding:6px 12px;font-size:14px}
+.posted-expenses{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#f8fbf9}
+.posting-heading{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.posting-heading h2,.new-expense-heading{font-size:16px}
+.posting-heading button{white-space:nowrap;padding:6px 10px;min-height:44px}
+.posted-preview{margin:4px 0;padding:0;list-style:none}
+.posted-preview li{display:flex;gap:12px;justify-content:space-between;padding:3px 0}
+.posted-preview li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.posted-details summary{cursor:pointer;color:var(--green);padding:10px 0;font-weight:700}
+.posted-details .day-bill{background:white}
+.new-expense-heading{margin:14px 0 8px}
+#entryLines input{scroll-margin-top:78px}
 .history-date-controls input{width:100%;min-width:0}
 .history-date-controls button{height:44px;padding:0;font-size:1.35rem}
 .history-period{margin-bottom:6px}

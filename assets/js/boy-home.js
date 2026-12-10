@@ -84,11 +84,19 @@
   function localDraft(code, user, remoteCount = 0, remoteDate = '') {
     if (!user) return { count: remoteCount, date: remoteDate };
     const prefix = `BOY_ENTRY_V1:${code}:${user}:`;
-    const pending = exactLocal(prefix + 'pending');
+    const localKeys = Object.keys(localStorage).filter(key => key.startsWith(prefix));
+    const pending = [prefix + 'pending', ...localKeys.filter(key => key.startsWith(prefix + 'pending:')).sort().reverse()]
+      .map(exactLocal).find(item => item?.lines?.length);
     if (Array.isArray(pending?.lines) && pending.lines.length) {
       return { count: pending.lines.length, date: pending.date, pending: true };
     }
-    const draft = exactLocal(prefix + 'draft');
+    const datedKeys = localKeys.filter(key => key.startsWith(prefix + 'draft:')).sort().reverse();
+    const legacy = exactLocal(prefix + 'draft');
+    const draft = [...datedKeys.map(exactLocal), datedKeys.includes(prefix + 'draft:' + legacy?.data?.date) ? null : legacy]
+      .find(item => (item?.dirty || !snapshot) && item?.data?.lines?.some(line => line && (
+        draftFields.some(key => String(line[key] ?? '').trim() !== '') || line.is_investment ||
+        (line.payment_method && line.payment_method !== 'cash') || (line.receiving_mode && line.receiving_mode !== 'immediate')
+      )));
     const count = Array.isArray(draft?.data?.lines) ? draft.data.lines.filter(line => line && (
       draftFields.some(key => String(line[key] ?? '').trim() !== '') || line.is_investment ||
       (line.payment_method && line.payment_method !== 'cash') || (line.receiving_mode && line.receiving_mode !== 'immediate')
@@ -111,7 +119,8 @@
           const when = validDay(draft.date) ? ` · ${shortDate.format(dateAt(draft.date))}` : '';
           const title = draft.pending ? 'รายจ่ายรอส่ง' : 'ร่างรายจ่าย';
           const localNote = draft.local || draft.pending ? ' · ในเครื่องนี้' : '';
-          tasks.push(row(title, branch.name + when + localNote, `${draft.count} รายการ`, expenseUrl(branch.code), 'pending'));
+          const url = expenseUrl(branch.code) + (validDay(draft.date) ? '&date=' + encodeURIComponent(draft.date) : '');
+          tasks.push(row(title, branch.name + when + localNote, `${draft.count} รายการ`, url, 'pending'));
         }
       }
       if (branch.reimbursements > 0) {
