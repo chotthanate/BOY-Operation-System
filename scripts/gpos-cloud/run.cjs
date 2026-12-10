@@ -24,6 +24,12 @@ async function restoreLogin(page) {
   await page.getByPlaceholder("กรุณากรอกบัญชี").fill(username);
   await page.getByPlaceholder("กรุณากรอกรหัสผ่านเข้าสู่ระบบ").fill(password);
   await page.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 20000 }).catch(() => {
+    throw new Error("GPOS login did not complete after submitting the configured credentials");
+  });
+  if (new URL(page.url()).pathname !== new URL(gposUrl).pathname) {
+    await page.goto(gposUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+  }
 }
 
 async function selectToday(page) {
@@ -62,8 +68,8 @@ async function readReport(page) {
     return { headers, rows };
   }, undefined, { timeout: 6000 });
 }
-async function readToday(page, date) {
-  await page.goto(gposUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+async function readToday(page, date, afterLogin = false) {
+  if (!afterLogin) await page.goto(gposUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
   await page.waitForFunction(() => location.pathname === "/login" || [...document.querySelectorAll("th,[role=columnheader]")].some((cell) => cell.textContent.includes("ยอดขายสุทธิ")), null, { timeout: 30000 });
   await restoreLogin(page);
   await page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).waitFor({ timeout: 30000 });
@@ -74,6 +80,12 @@ async function readToday(page, date) {
   const deadline = Date.now() + 25000;
   let lastDates = [];
   do {
+    if (new URL(page.url()).pathname.startsWith("/login")) {
+      if (afterLogin) throw new Error("GPOS login expired again while loading the selected date");
+      console.log("GPOS requested login after date selection; retrying once");
+      await restoreLogin(page);
+      return readToday(page, date, true);
+    }
     const header = page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).first();
     if (await header.isVisible()) {
       const report = await readReport(page);
