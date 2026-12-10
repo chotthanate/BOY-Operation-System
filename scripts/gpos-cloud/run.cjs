@@ -2,7 +2,7 @@
 
 const { chromium } = require("playwright");
 const { gunzipSync } = require("node:zlib");
-const { bangkokDate, parseDailyReport } = require("../gpos-report.cjs");
+const { bangkokDate, parseDailyReport, dailyRows } = require("../gpos-report.cjs");
 
 const gposUrl = "https://gpos_web-1pq8t2.th.biot-apps.com/branch/reports_sales_by_day";
 const required = (key) => { const value = process.env[key]; if (!value) throw new Error(`Missing ${key}`); return value; };
@@ -26,36 +26,51 @@ async function restoreLogin(page) {
   await page.getByRole("button", { name: "เข้าสู่ระบบ" }).click();
 }
 
-async function selectToday(page, date) {
-  const buttons = page.getByRole("button", { name: /^\d{4}-\d{2}-\d{2}$/ });
-  await buttons.nth(1).waitFor({ timeout: 30000 });
-  if (await buttons.count() !== 2) throw new Error("GPOS report date controls changed");
-  if ((await buttons.nth(0).innerText()).trim() === date && (await buttons.nth(1).innerText()).trim() === date) return;
-  await buttons.nth(0).click();
-  // GPOS renders the date presets underneath its report table in headless Chromium.
-  const found = await page.evaluate(() => {
-    const today = [...document.querySelectorAll("a")].find((link) => link.textContent.trim() === "วันนี้");
-    today?.click();
-    return Boolean(today);
+async function selectToday(page) {
+  const presets = page.locator("a:visible,button:visible,[role=option]:visible,[role=menuitem]:visible")
+    .filter({hasText:/^\s*(วันนี้|Today)\s*$/i});
+  const openDatePicker = async () => {
+    const clicked = await page.evaluate(() => {
+      const visible = (el) => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden";
+      const matches = [...document.querySelectorAll("button,input,[role=button],[aria-haspopup]")].filter((el) => {
+        if (!visible(el) || el.disabled) return false;
+        const value = [el.value, el.innerText, el.getAttribute("aria-label"), el.getAttribute("placeholder")].filter(Boolean).join(" ");
+        return el.type === "date" || /\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|เลือก(?:ช่วง)?วันที่|date range/i.test(value);
+      });
+      matches[0]?.click();
+      return matches.length > 0;
+    });
+    if (!clicked) throw new Error("GPOS report date controls unavailable and today's row is not present");
+  };
+  if (!(await presets.first().isVisible())) await openDatePicker();
+  await presets.first().waitFor({state:"attached",timeout:8000}).catch(() => {
+    throw new Error("GPOS today preset is unavailable and today's row is not present");
   });
-  if (!found) throw new Error("GPOS today preset is unavailable");
-  await buttons.nth(0).filter({ hasText: date }).waitFor({ timeout: 30000 });
-  await buttons.nth(1).filter({ hasText: date }).waitFor({ timeout: 30000 });
+  // Some versions render the preset below the report or inside an overflow container.
+  await presets.first().evaluate((el) => el.click());
 }
 
+async function readReport(page) {
+  return page.locator("table").filter({ has: page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }) }).first().evaluate((table) => ({
+    headers: [...table.querySelectorAll("thead th")].map((cell) => cell.textContent.trim()),
+    rows: [...table.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent.trim()))
+  }));
+}
 async function readToday(page, date) {
   await page.goto(gposUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
   await page.waitForFunction(() => location.pathname === "/login" || [...document.querySelectorAll("th")].some((cell) => cell.textContent.includes("ยอดขายสุทธิ")), null, { timeout: 30000 });
   await restoreLogin(page);
   await page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }).waitFor({ timeout: 30000 });
-  await selectToday(page, date);
-  const [year, month, day] = date.split("-");
-  await page.getByRole("cell", { name: `${day}/${month}/${year}`, exact: true }).waitFor({ timeout: 30000 });
-  const report = await page.locator("table").filter({ has: page.getByRole("columnheader", { name: "ยอดขายสุทธิ (฿)" }) }).first().evaluate((table) => ({
-    headers: [...table.querySelectorAll("thead th")].map((cell) => cell.textContent.trim()),
-    rows: [...table.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent.trim()))
-  }));
-  return parseDailyReport(report, date);
+  const initial = await readReport(page);
+  if (dailyRows(initial, date).rows.length) return parseDailyReport(initial, date);
+  await selectToday(page);
+  const deadline = Date.now() + 15000;
+  do {
+    const report = await readReport(page);
+    if (dailyRows(report, date).rows.length) return parseDailyReport(report, date);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  } while (Date.now() < deadline);
+  throw new Error("GPOS report did not return today's all-channel row after selecting Today");
 }
 
 async function publishPreview(snapshot) {
