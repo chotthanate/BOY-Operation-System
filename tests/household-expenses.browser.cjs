@@ -18,6 +18,10 @@ const root=path.resolve(__dirname,'..');
      __calls.push({name,args});
      if(name==='get_household_workspace'){const entries=__entries.filter(x=>args.monthly?x.expense_date.slice(0,7)===args.target_date.slice(0,7):x.expense_date===args.target_date);
       return{data:{entries,total:entries.reduce((s,x)=>s+Number(x.amount),0),items:__items,categories:__categories}};}
+     if(name==='get_household_reimbursements'){const entries=__entries.filter(x=>x.payment_method==='reimbursement_pending'&&!x.reimbursed_at);
+      return{data:{entries,total:entries.reduce((s,x)=>s+Number(x.amount),0)}};}
+     if(name==='settle_household_reimbursement'){const target=__entries.find(x=>x.id===args.payload.id);
+      target.reimbursed_at='2026-12-12';target.revision++;return{data:{status:'success'}};}
      if(name==='add_household_item'){const item={id:'home-item',name:args.payload.name};__items.push(item);return{data:item};}
      if(name==='add_household_category'){const item={id:'cat-'+__categories.length,...args.payload};__categories.push(item);return{data:item};}
      if(name==='write_household_workspace'){if(__failOnce){__failOnce=false;return{error:{message:'ยังไม่ได้รับการยืนยัน'}};}
@@ -53,6 +57,7 @@ const root=path.resolve(__dirname,'..');
   await page.locator('#addHouseLine').click();
   await line.locator('[data-field=description]').fill('พิมพ์ชื่อใหม่ได้เลย');
   await line.locator('[data-field=amount]').fill('29.50');
+  await line.locator('[data-field=payment_method]').selectOption('reimbursement_pending');
   await page.locator('#saveHouseExpense').click();
   await page.locator('#houseReviewSummary').getByText(/2 รายการ/).waitFor();
   await page.locator('#confirmHouseSave').click();
@@ -62,6 +67,18 @@ const root=path.resolve(__dirname,'..');
   assert.deepEqual(calls,[calls[0],calls[0]]);
   assert.equal(calls[0].lines[0].item_id,'home-item');assert.equal(calls[0].lines[0].payment_method,'credit_card');
   assert.equal(calls[0].lines[0].category_id,null);assert.equal(calls[0].lines[1].subcategory_id,null);
+  assert.equal(calls[0].lines[1].payment_method,'reimbursement_pending');
+  await page.locator('#houseReimbursementTab').click();
+  await page.locator('#houseReimbursementRows').getByText('พิมพ์ชื่อใหม่ได้เลย').waitFor();
+  assert.match(await page.locator('#houseReimbursementTotal').textContent(),/29.50/);
+  page.once('dialog',d=>void d.dismiss());
+  await page.locator('#houseReimbursementRows button').click();
+  assert.equal(await page.evaluate(()=>__calls.some(x=>x.name==='settle_household_reimbursement')),false);
+  page.once('dialog',d=>void d.accept());
+  await page.locator('#houseReimbursementRows button').click();
+  await page.getByText('ไม่มีรายการรอเบิกของบ้าน').waitFor();
+  await page.locator('#houseEntryTab').click();
+  await page.locator('#housePostedRows').getByText(/เบิกแล้ว/).waitFor();
   await page.locator('#openHouseCategory').click();await page.locator('#houseCategoryName').fill('บำรุงบ้าน');await page.locator('#saveHouseCategory').click();
   await page.locator('#houseCategoryDialog').waitFor({state:'hidden'});
   await page.locator('#openHouseCategory').click();await page.locator('#houseCategoryParent').selectOption('cat-0');

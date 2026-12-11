@@ -26,7 +26,7 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 <main class="entry-shell">
  <nav class="house-links" aria-label="ทางลัด"><a href="expenses.html">‹ รายจ่ายร้าน</a><a href="index.html">หน้าแรก</a></nav>
  <p id="houseStatus" class="entry-notice" role="status" hidden></p>
- <nav id="houseTabs" class="entry-tabs" aria-label="รายจ่ายบ้าน" hidden><button id="houseEntryTab" class="active" type="button">บันทึก</button><button id="houseHistoryTab" type="button">ประวัติ</button></nav>
+ <nav id="houseTabs" class="entry-tabs" aria-label="รายจ่ายบ้าน" hidden><button id="houseEntryTab" class="active" type="button">บันทึก</button><button id="houseHistoryTab" type="button">ประวัติ</button><button id="houseReimbursementTab" type="button">รอเบิก</button></nav>
  <section id="houseEntry" class="entry-panel" hidden>
   <h1>บันทึกรายจ่ายบ้าน</h1>
   <label class="posting-date-label" for="houseDate">วันที่รายจ่าย</label>
@@ -51,6 +51,10 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
    <button id="houseNextMonth" type="button" class="entry-secondary" aria-label="เดือนถัดไป">›</button>
   </div></div>
   <p id="houseTotal" role="status"></p><ul id="houseRows" class="house-list"></ul>
+ </section>
+ <section id="houseReimbursements" class="entry-panel" hidden>
+  <h2>รอเบิกค่าใช้จ่ายบ้าน</h2><p id="houseReimbursementTotal" role="status"></p>
+  <ul id="houseReimbursementRows" class="house-list"></ul>
  </section>
 </main>
 <datalist id="houseItems"></datalist>
@@ -78,5 +82,5 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 </dialog>
 <script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js"></script>
 <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script>
-<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261212-workspace"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261212-reimbursement"></script>
 </body></html>

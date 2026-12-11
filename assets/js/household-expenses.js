@@ -11,13 +11,13 @@
  const dates=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'});
  const dateText=d=>dates.format(new Date(d+'T12:00:00+07:00'));
  const normalized=v=>String(v||'').trim().toLocaleLowerCase('th');
- const methods={cash:'เงินสด',transfer:'เงินโอน',credit_card:'บัตรเครดิต'};
+ const methods={cash:'เงินสด',transfer:'เงินโอน',credit_card:'บัตรเครดิต',reimbursement_pending:'รอเบิกค่าใช้จ่าย'};
  const el=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text});
  const opt=(value,text)=>Object.assign(el('option',text),{value});
  const button=(name,run)=>Object.assign(el('button',name),{type:'button',className:'entry-secondary',onclick:run});
  const blank=()=>({description:'',category_id:'',subcategory_id:'',quantity:'',unit_price:'',amount:'',unit_name:'',supplier_name:'',payment_method:'cash',note:'',expanded:true});
  const hasData=r=>['description','category_id','subcategory_id','quantity','unit_price','amount','unit_name','supplier_name','note'].some(k=>!!String(r[k]??'').trim())||(r.payment_method&&r.payment_method!=='cash');
- let client,base,day,lines=[],items=[],categories=[],canUse=false,busy=false,dailyToken=0,monthToken=0,edit=null,editDraft=null,savingCatalog=false;
+ let client,base,day,lines=[],items=[],categories=[],canUse=false,busy=false,dailyToken=0,monthToken=0,claimToken=0,edit=null,editDraft=null,savingCatalog=false;
  const key=s=>base+s;
  function read(k,fallback=null){try{return JSON.parse(localStorage.getItem(k)||'null')??fallback;}catch{return fallback;}}
  const write=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
@@ -44,11 +44,12 @@
  function savedRows(data,target){
   $(target).replaceChildren(...(data.entries?.length?data.entries.map(row=>{
    const li=el('li'),label=el('span',row.description),byId=id=>categories.find(c=>c.id===id)?.name;
-   label.append(el('small',[dateText(row.expense_date),methods[row.payment_method],byId(row.category_id),byId(row.subcategory_id),
+   label.append(el('small',[dateText(row.expense_date),row.reimbursed_at?'เบิกแล้ว':methods[row.payment_method],byId(row.category_id),byId(row.subcategory_id),
     row.quantity?row.quantity+' '+(row.unit_name||''):'',row.supplier_name].filter(Boolean).join(' · ')));
    if(row.note)label.append(el('small',row.note));
-   const editBtn=button('แก้ไขรายการ',()=>openEdit(row));editBtn.classList.add('house-row-edit');
-   li.append(label,el('strong',baht.format(row.amount)),editBtn);return li;
+   li.append(label,el('strong',baht.format(row.amount)));
+   if(!row.reimbursed_at){const editBtn=button('แก้ไขรายการ',()=>openEdit(row));editBtn.classList.add('house-row-edit');li.append(editBtn);}
+   return li;
   }):[el('li','ยังไม่มีรายจ่ายบ้าน')]));
  }
  async function loadDay(){
@@ -74,10 +75,38 @@
    if(data.entries.length)savedRows(data,'houseRows');else $('houseRows').append(el('li','ยังไม่มีรายจ่ายบ้านในเดือนนี้'));
   }catch(e){if(token===monthToken)$('houseTotal').textContent=e.message;}
  }
- function view(history){
-  $('houseEntry').hidden=history;$('houseHistory').hidden=!history;
-  $('houseEntryTab').classList.toggle('active',!history);$('houseHistoryTab').classList.toggle('active',history);
-  if(history)void loadMonth();else render();
+ async function loadClaims(){
+  const token=++claimToken,total=$('houseReimbursementTotal'),list=$('houseReimbursementRows');
+  total.textContent='กำลังโหลดรายการรอเบิก…';list.replaceChildren();
+  try{
+   const {entries,total:amount}=await rpc('get_household_reimbursements');
+   if(token!==claimToken)return;
+   total.textContent=entries.length+' รายการ · '+baht.format(amount);
+   list.replaceChildren(...(entries.length?entries.map(row=>{
+    const li=el('li'),label=el('span',row.description);label.append(el('small',dateText(row.expense_date)));
+    const settle=button('บันทึกว่าเบิกแล้ว',()=>void settleClaim(row,settle));settle.classList.add('house-row-edit');
+    li.append(label,el('strong',baht.format(row.amount)),settle);return li;
+   }):[el('li','ไม่มีรายการรอเบิกของบ้าน')]));
+  }catch(e){if(token===claimToken){total.textContent=e.message;list.append(button('ลองใหม่',()=>void loadClaims()));}}
+ }
+ async function settleClaim(row,control){
+  if(busy||!confirm('ยืนยันว่าได้รับเงินคืนแล้ว?\n'+row.description+' · '+baht.format(row.amount)))return;
+  busy=true;control.disabled=true;
+  try{
+   const result=await rpc('settle_household_reimbursement',{payload:{id:row.id,expected_revision:row.revision}});
+   if(result?.status!=='success')throw Error('ฐานกลางยังไม่ยืนยัน กรุณาตรวจผลอีกครั้ง');
+   status('บันทึกว่าเบิกแล้ว');await Promise.all([loadClaims(),loadDay()]);
+  }catch(e){status(e.message);if(definitive(e))await loadClaims();}
+  finally{busy=false;control.disabled=false;totals();}
+ }
+ function view(section){
+  if(busy)return;
+  for(const [id,tab] of [['houseEntry','houseEntryTab'],['houseHistory','houseHistoryTab'],['houseReimbursements','houseReimbursementTab']]){
+   $(id).hidden=id!==section;$(tab).classList.toggle('active',id===section);
+  }
+  if(section==='houseHistory')void loadMonth();
+  else if(section==='houseReimbursements')void loadClaims();
+  else render();
  }
  function persist(){
   if(!day)return true;
@@ -270,7 +299,8 @@
   $('houseYear').replaceChildren(...Array.from({length:12},(_,i)=>currentYear+1-i).map(y=>opt(String(y),String(y+543))));setPeriod(now);
   $('houseDate').onchange=()=>selectDay($('houseDate').value);
   $('housePrevDay').onclick=()=>stepDay(-1);$('houseNextDay').onclick=()=>stepDay(1);$('houseToday').onclick=()=>selectDay(today());
-  $('houseEntryTab').onclick=()=>view(false);$('houseHistoryTab').onclick=()=>view(true);
+  $('houseEntryTab').onclick=()=>view('houseEntry');$('houseHistoryTab').onclick=()=>view('houseHistory');
+  $('houseReimbursementTab').onclick=()=>view('houseReimbursements');
   $('houseMonth').onchange=$('houseYear').onchange=()=>void loadMonth();
   $('housePrevMonth').onclick=()=>movePeriod(-1);$('houseNextMonth').onclick=()=>movePeriod(1);
   $('addHouseLine').onclick=()=>{if(lines.length>=100)return;if(lines.length===1&&!hasData(lines[0])){$('houseLines').querySelector('input')?.focus();return;}
