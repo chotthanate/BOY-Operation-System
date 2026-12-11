@@ -65,6 +65,12 @@ html[data-finance-ready="true"] .entry-shell{visibility:visible}
 #supplierDialog header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 #supplierDialog iframe{display:block;width:100%;height:calc(100% - 52px);border:0}
 #expenseCorrection{width:min(520px,calc(100% - 24px));border:1px solid var(--line);border-radius:14px;padding:16px;color:var(--ink)}
+#expenseCorrection{max-height:90dvh;overflow:auto}
+#expenseCorrectionTitle{margin-bottom:12px}
+#correctPaymentHint,#correctLocks{margin:0;color:var(--muted);font-size:13px}
+#correctLocks{margin-top:12px}
+#correctBillConfirm{display:flex;align-items:center;gap:8px;min-height:40px;color:var(--ink)}
+#correctBillConfirm input{width:20px;height:20px;min-height:0;margin:0;accent-color:var(--green)}
 #entryLines input{scroll-margin-top:78px}
 .history-date-controls input{width:100%;min-width:0}
 .history-date-controls button{height:44px;padding:0;font-size:1.35rem}

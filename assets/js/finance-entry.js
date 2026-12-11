@@ -661,15 +661,59 @@
   $('#incomeDate').value=date;$('#incomeDate').readOnly=true;showIncome(result.income);restoreIncomeDraft(date,result.income);toggleIncome(true);incomeLock();$('#historyIncomeBody').append($('#incomeCard'));$('#historyIncomeDialog').showModal();
  }
  let correction;
+ const paymentLabels={cash:'เงินสด',transfer:'เงินโอน',credit_card:'บัตรเครดิต',reimbursement_pending:'รอเบิกค่าใช้จ่าย'};
+ const paymentLabel=value=>String(value||'').split(',').map(x=>paymentLabels[x]||x).join(' / ');
+ const correctionFields=['correctDescription','correctAmount','correctPayment','correctWholeBill','correctCategory','correctSubcategory',
+  'correctQuantity','correctUnit','correctSupplier','correctNote','correctReason'];
+ function correctionOptions(id,rows,value,fallback=''){
+  const control=$('#'+id);control.replaceChildren(node('option',{value:'',text:'ไม่ระบุ'}));
+  for(const row of rows)control.append(node('option',{value:row.id,text:row.name}));
+  if(value&&!rows.some(row=>row.id===value))control.append(node('option',{value,text:fallback||'ค่าเดิม'}));
+  control.value=value||'';
+ }
+ function correctionSubs(value){
+  const main=$('#correctCategory').value;
+  correctionOptions('correctSubcategory',state.catalog.categories.filter(x=>main&&x.parent_id===main),value);
+  $('#correctSubcategory').disabled=!!correction.fieldLocks.correctCategory||!main;
+ }
+ function correctionPaymentHint(){
+  const payment=correction.bill.editable_payment,count=correction.bill.lines.length;
+  const changing=payment&&$('#correctPayment').value!==payment.method;
+  $('#correctBillConfirm').hidden=!(changing&&count>1);
+  $('#correctWholeBill').required=!$('#correctBillConfirm').hidden;
+  const hint=$('#correctPaymentHint');
+  hint.textContent=changing&&count>1?`มีผลทั้งบิล ${count} รายการ · ${money(correction.bill.total_amount)} บาท`:'';
+  hint.hidden=!hint.textContent;
+ }
+ $('#correctPayment').onchange=()=>{$('#correctWholeBill').checked=false;correctionPaymentHint();};
+ $('#correctCategory').onchange=()=>correctionSubs('');
  function openCorrection(bill,row,date,reload){
-  correction={bill,row,date,reload,pending:null};
+  const details=row.edit, payment=bill.editable_payment, quantityLocked=!details||!bill.can_correct_quantity||row.linked_item;
+  const fieldLocks={correctPayment:!payment,correctCategory:!details||bill.accounting_class==='capital',
+   correctSubcategory:!details||bill.accounting_class==='capital',correctUnit:quantityLocked,correctSupplier:!details,correctNote:!details};
+  correction={bill,row,date,reload,pending:null,fieldLocks};
+  correctionFields.forEach(id=>$('#'+id).disabled=!!fieldLocks[id]);
   $('#correctDescription').value=row.description||'';
   $('#correctAmount').value=row.amount;
   $('#correctAmount').readOnly=!bill.can_correct_amount;
-  ['correctDescription','correctAmount','correctReason'].forEach(id=>$('#'+id).disabled=false);
+  $('#correctQuantity').readOnly=quantityLocked;
+  $('#correctQuantity').value=Number(row.quantity)||'';
+  correctionOptions('correctUnit',state.catalog.units,details?.unit_id,row.unit);
+  correctionOptions('correctCategory',state.catalog.categories.filter(x=>!x.parent_id),details?.category_id);
+  correctionSubs(details?.subcategory_id);
+  correctionOptions('correctPayment',payment?Object.entries(paymentLabels).map(([id,name])=>({id,name})):[],
+   payment?.method||bill.payment_method,paymentLabel(bill.payment_method));
+  $('#correctPayment').required=!!payment;
+  $('#correctWholeBill').checked=false;correctionPaymentHint();
+  $('#correctSupplier').value=row.supplier||'';
+  $('#correctNote').value=details?.note||'';
   $('#correctAmount').title=bill.can_correct_amount?'':'ยอดนี้แก้ตรงไม่ได้ เพราะมีผลกับสต็อกหรือการชำระ';
-  $('#correctReason').value='';$('#correctError').hidden=!!bill.can_correct_amount;
-  $('#correctError').textContent=bill.can_correct_amount?'':'บิลนี้แก้ได้เฉพาะชื่อรายการ หากต้องแก้ยอดให้ใช้รายการปรับปรุง';
+  const locks=$('#correctLocks');
+  locks.textContent=[!payment&&bill.payment_method?'ช่องทางชำระเงินแก้ไม่ได้หากเคลียร์เบิกแล้วหรือบิลมีหลายช่องทาง':'',
+   !bill.can_correct_amount?'ยอดเงินที่ผูกกับสต็อกหรือการชำระแล้วต้องใช้รายการปรับปรุง':'',
+   quantityLocked&&row.linked_item?'จำนวนและหน่วยของสินค้าที่ผูกไว้ต้องแก้ผ่านการปรับสต็อก':''].filter(Boolean).join(' · ');
+  locks.hidden=!locks.textContent;
+  $('#correctReason').value='';$('#correctError').hidden=true;
   $('#expenseCorrection').showModal();
  }
  $('#cancelCorrection').onclick=()=>$('#expenseCorrection').close();
@@ -678,8 +722,27 @@
   e.preventDefault();if(!correction||$('#saveCorrection').disabled)return;
   const task=correction,input=$('#correctDescription'),amount=$('#correctAmount'),reason=$('#correctReason'),error=$('#correctError'),save=$('#saveCorrection');
   const payload=task.pending||{line_id:task.row.id,request_id:crypto.randomUUID(),description:input.value.trim(),amount:amount.value,reason:reason.value.trim(),expected_amount:task.row.amount,expected_description:task.row.description};
+  if(!task.pending){
+   const edit=task.row.edit,payment=task.bill.editable_payment;
+   const addChange=(key,value,before)=>{if(value!==before){payload.expected_details=edit;payload[key]=value;}};
+   if(edit){
+    addChange('note',$('#correctNote').value.trim(),edit.note||'');
+    addChange('supplier_name',$('#correctSupplier').value.trim(),task.row.supplier||'');
+    if(!task.fieldLocks.correctCategory){
+     addChange('category_id',$('#correctCategory').value,edit.category_id||'');
+     addChange('subcategory_id',$('#correctSubcategory').value,edit.subcategory_id||'');
+    }
+    if(!task.fieldLocks.correctUnit){
+     addChange('unit_id',$('#correctUnit').value,edit.unit_id||'');
+     addChange('quantity',Number($('#correctQuantity').value||0),Number(edit.quantity||0));
+    }
+   }
+   if(payment&&$('#correctPayment').value!==payment.method)Object.assign(payload,{payment_method:$('#correctPayment').value,
+    expected_payment_method:payment.method,expected_payment_status:payment.status,expected_payment_amount:payment.amount,
+    confirm_whole_bill:$('#correctWholeBill').checked});
+  }
   if(!payload.description||!payload.reason){error.textContent='กรอกชื่อและเหตุผลที่แก้ไข';error.hidden=false;return;}
-  task.pending=payload;[input,amount,reason,save,$('#cancelCorrection')].forEach(el=>el.disabled=true);
+  task.pending=payload;[...correctionFields,'saveCorrection','cancelCorrection'].forEach(id=>$('#'+id).disabled=true);
   try{
    const result=await rpc('correct_expense_line',{payload});
    if(result?.status!=='success')throw Error('ฐานกลางยังไม่ยืนยัน');
@@ -689,13 +752,13 @@
    if(e.definitive)task.pending=null;
    error.textContent=e.message;error.hidden=false;
   }finally{
-   [input,amount,reason].forEach(el=>el.disabled=!!task.pending);
+   correctionFields.forEach(id=>$('#'+id).disabled=!!task.pending||!!task.fieldLocks[id]||(id==='correctSubcategory'&&!$('#correctCategory').value));
    save.disabled=false;$('#cancelCorrection').disabled=false;
   }
  };
  function dayBill(bill,correctionContext=null){
-  const article=node('article',{class:'day-bill '+(bill.status==='confirmed'?'':'voided')});article.append(node('header',{},[node('strong',{text:money(bill.total_amount)+' บาท'}),node('span',{text:[bill.status==='confirmed'?'บันทึกแล้ว':'ยกเลิก',bill.accounting_class==='capital'?'เงินลงทุน':'',bill.receiving_status==='pending'?'รอรับสินค้า':bill.receiving_status==='received'?'รับแล้ว':bill.payment_method].filter(Boolean).join(' · ')})]));
-  const ol=node('ol');(bill.lines||[]).forEach(x=>ol.append(node('li',{},[node('div',{class:'day-line'},[node('strong',{text:x.description}),node('b',{text:money(x.amount)})]),node('small',{text:[Number(x.quantity)?x.quantity+' '+(x.unit||''):'',x.supplier].filter(Boolean).join(' · ')}),
+  const article=node('article',{class:'day-bill '+(bill.status==='confirmed'?'':'voided')});article.append(node('header',{},[node('strong',{text:money(bill.total_amount)+' บาท'}),node('span',{text:[bill.status==='confirmed'?'บันทึกแล้ว':'ยกเลิก',bill.accounting_class==='capital'?'เงินลงทุน':'',bill.receiving_status==='pending'?'รอรับสินค้า':bill.receiving_status==='received'?'รับแล้ว':'',paymentLabel(bill.payment_method)].filter(Boolean).join(' · ')})]));
+  const ol=node('ol');(bill.lines||[]).forEach(x=>ol.append(node('li',{},[node('div',{class:'day-line'},[node('strong',{text:x.description}),node('b',{text:money(x.amount)})]),node('small',{text:[Number(x.quantity)?x.quantity+' '+(x.unit||''):'',x.supplier,x.edit?.note].filter(Boolean).join(' · ')}),
    correctionContext&&bill.status==='confirmed'&&x.id?button('แก้ไขรายการ','entry-secondary',()=>openCorrection(bill,x,correctionContext.date,correctionContext.reload)):null])));
   article.append(ol);return article;
  }

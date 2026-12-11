@@ -29,7 +29,10 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
     cat.item_units.push({item_id:p.item_id,unit_id:unit.id,conversion:Number(p.conversion),purchase:true});
     return{data:{...unit,item_id:p.item_id,conversion:Number(p.conversion),purchase:true}};
    }
-   if(name==='correct_expense_line'){const bill=Object.values(__publicBills).flat().find(b=>b.lines.some(l=>l.id===p.line_id));const line=bill.lines.find(l=>l.id===p.line_id);bill.total_amount+=Number(p.amount)-line.amount;line.amount=Number(p.amount);line.description=p.description;return{data:{status:'success'}};}
+   if(name==='correct_expense_line'){const bill=Object.values(__publicBills).flat().find(b=>b.lines.some(l=>l.id===p.line_id));const line=bill.lines.find(l=>l.id===p.line_id);bill.total_amount+=Number(p.amount)-line.amount;line.amount=Number(p.amount);line.description=p.description;
+    if(p.payment_method){bill.payment_method=p.payment_method;bill.editable_payment={method:p.payment_method,status:'pending',amount:bill.total_amount};}
+    if(p.note)line.edit.note=p.note;if(p.supplier_name)line.supplier=p.supplier_name;
+    return{data:{status:'success'}};}
    if(name==='create_expense_category'){const created={id:'created-sub',name:p.name,parent_id:p.parent_id,category_type:'item'};cat.categories.push(created);return{data:{...created,categories:cat.categories}};}
    if(name==='get_finance_entry_workspace'){
     const dates=Object.keys(window.__drafts).filter(d=>window.__drafts[d].data.lines?.some(x=>x.description||x.quantity||x.line_total)).reverse();
@@ -112,11 +115,33 @@ async function fill(page,index=0){
   await page.frameLocator('#supplierFrame').getByRole('button',{name:'บันทึกฟอร์มข้อมูลกลาง'}).click();
   await page.waitForFunction(()=>document.querySelector('[data-field=supplier_name]').value==='ผู้ขายทดสอบใหม่');
   assert.equal(await sel('line_total').inputValue(),'250');
-  await page.evaluate(()=>{__publicBills['2099-06-20']=[{status:'confirmed',can_correct_amount:true,total_amount:10,lines:[{id:'correction-test',description:'ชื่อผิด',amount:10}]}];});
+  await page.evaluate(()=>{__publicBills['2099-06-20']=[{status:'confirmed',can_correct_amount:true,can_correct_quantity:true,total_amount:30,payment_method:'cash',editable_payment:{method:'cash',amount:30,status:'paid'},lines:[
+   {id:'correction-test',description:'ชื่อผิด',amount:10,edit:{supplier_id:null,supplier_name_raw:null,category_id:'cat',subcategory_id:null,quantity:0,unit_id:null,note:null}},
+   {id:'correction-other',description:'รายการเดิม',amount:20}
+  ]},{status:'confirmed',can_correct_amount:false,payment_method:'reimbursement_pending',receiving_status:'received',total_amount:45,lines:[
+   {id:'locked-test',description:'รับเข้าสต็อกแล้ว',amount:45,linked_item:true,quantity:2,unit:'กก.',edit:{quantity:2,unit_id:'kg',category_id:'cat',subcategory_id:null,note:null,supplier_id:null,supplier_name_raw:null}}
+  ]}];});
   await page.locator('[data-view="history"]').click();await page.locator('#historyDate').fill('2099-06-20');
-  await page.locator('#dayEntries').getByRole('button',{name:'แก้ไขรายการ'}).click();
+  await page.locator('#dayEntries').getByRole('button',{name:'แก้ไขรายการ'}).first().click();
   await page.locator('#correctDescription').fill('ชื่อถูก');await page.locator('#correctAmount').fill('15');await page.locator('#correctReason').fill('ตามใบเสร็จ');
+  await page.locator('#correctPayment').selectOption('reimbursement_pending');
+  assert.match(await page.locator('#correctPaymentHint').textContent(),/2 รายการ/);
+  await page.locator('#correctNote').fill('เลขอ้างอิงในใบเสร็จ');
+  await page.locator('#correctSupplier').fill('ร้านทดสอบ');await page.locator('#correctSubcategory').selectOption('sub');
+  await page.locator('#correctQuantity').fill('2');await page.locator('#correctUnit').selectOption('pack');
+  await page.locator('#saveCorrection').click();assert.equal(await page.evaluate(()=>__calls.some(x=>x.name==='correct_expense_line')),false);
+  await page.locator('#correctWholeBill').check();
   await page.locator('#saveCorrection').click();await page.locator('#dayEntries').getByText('ชื่อถูก').waitFor();
+  assert.match(await page.locator('#dayEntries .day-bill').first().locator('header').textContent(),/รอเบิกค่าใช้จ่าย/);
+  const correction=await page.evaluate(()=>__calls.find(x=>x.name==='correct_expense_line').args.payload);
+  assert.equal(correction.confirm_whole_bill,true);assert.equal(correction.expected_payment_amount,30);assert.equal(correction.subcategory_id,'sub');
+  assert.equal(correction.quantity,2);assert.equal(correction.unit_id,'pack');assert.equal(correction.note,'เลขอ้างอิงในใบเสร็จ');
+  await page.locator('#dayEntries .day-bill').last().getByRole('button',{name:'แก้ไขรายการ'}).click();
+  assert.equal(await page.locator('#correctPayment').isDisabled(),true);
+  assert.equal(await page.locator('#correctUnit').isDisabled(),true);
+  assert.equal(await page.locator('#correctAmount').getAttribute('readonly'),'');
+  assert.equal(await page.locator('#correctNote').isEnabled(),true);
+  await page.locator('#cancelCorrection').click();
   await page.locator('[data-view="entry"]').click();assert.equal(await sel('line_total').inputValue(),'250');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.close();console.log('Three-way calculation, master supplier return and line correction passed');
