@@ -29,7 +29,7 @@ const data = {
     branch('BURGER', 'ร้านเบอร์เกอร์', null, 'awaiting_shift', { receipts: 2 }),
     branch('GRILL', 'ร้านเนื้อย่าง', 0, 'recorded'),
     branch('BIGC-CENTRAL-PATTAYA', 'BigC พัทยากลาง', null, 'awaiting_manual'),
-    branch('BIGC-SOUTH-PATTAYA', 'BigC พัทยาใต้', 752, 'recorded'),
+    branch('BIGC-SOUTH-PATTAYA', 'BigC พัทยาใต้', 752, 'provisional', {sales_source:'pos',sales_at:'2026-11-24T08:00:00Z'}),
   ],
   recent: [
     { kind: 'expense', branch_code: 'TAWANA', at: `${day}T10:30:00+07:00`, date: day, count: 2, amount: 112.25 },
@@ -126,7 +126,9 @@ async function assertNoOverflow(page) {
       assert.equal(await page.locator('#home-branches').isVisible(), false);
       await page.evaluate(() => window.__homeAuthReady());
       await page.locator('#home-branches').getByText('ทาวน่า', { exact: true }).waitFor();
-      assert.match(digits(await text(page, 'sales-total')), /2002\.25/, 'sum only confirmed numeric sales');
+      assert.match(digits(await text(page, 'sales-total')), /2002\.25/, 'include valid live sales without double counting');
+      assert.match(await text(page,'sales-status'),/รวมยอดระหว่างวัน/);
+      assert.match(await text(page,'branches'),/POS · ยอดระหว่างวัน/);
       assert.match(digits(await text(page, 'expense-total')), /112\.25/);
       const branches = await text(page, 'branches');
       for (const b of data.branches) assert.ok(branches.includes(b.name), b.code);

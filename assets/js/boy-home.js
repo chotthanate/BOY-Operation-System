@@ -162,18 +162,22 @@
     const latest = new Map(data.branches.map(row => [row.code, row]));
     const visible = branches.flatMap(branch => latest.has(branch.code)
       ? [{ ...branch, ...latest.get(branch.code) }] : []);
-    const recorded = visible.filter(branch => branch.sales_status === 'recorded' && hasAmount(branch.sales));
+    const recorded = visible.filter(branch => ['recorded','provisional'].includes(branch.sales_status) && hasAmount(branch.sales));
+    const hasPreview=recorded.some(branch=>branch.sales_status==='provisional');
     const totalSatang = recorded.reduce((sum, branch) => sum + Math.round(Number(branch.sales) * 100), 0);
     dateLabel(data.date);
     $('home-sales-total').textContent = recorded.length ? money(totalSatang / 100) : '—';
     $('home-sales-status').textContent = visible.length
-      ? `${recorded.length} / ${visible.length} สาขามียอด` : 'ไม่มีสาขาที่เข้าถึงได้';
+      ? `${recorded.length} / ${visible.length} สาขามียอด${hasPreview?' · รวมยอดระหว่างวัน':''}` : 'ไม่มีสาขาที่เข้าถึงได้';
     $('home-expense-total').textContent = visible.length && hasAmount(data.total_expenses) ? money(data.total_expenses) : '—';
     if ($('home-expense-status')) $('home-expense-status').textContent = visible.length ? 'ไม่รวมเงินลงทุน' : '';
     list('home-branches', visible.map(branch => {
-      const available = branch.sales_status === 'recorded' && hasAmount(branch.sales);
+      const available = ['recorded','provisional'].includes(branch.sales_status) && hasAmount(branch.sales);
       const value = available ? money(branch.sales) : saleStatus[branch.sales_status] || 'ยังไม่มียอด';
-      return row(branch.name, null, value, reportUrl(branch.code, data.date), available ? 'recorded' : 'pending');
+      const stamp=new Date(branch.sales_at);
+      const detail=branch.sales_status==='provisional'?(branch.sales_source==='gpos'?'GPOS':'POS')+' · ยอดระหว่างวัน'+
+        (branch.sales_at&&Number.isFinite(stamp.getTime())?' · '+(branch.sales_source==='gpos'&&Date.now()-stamp>2700000?'ยอดค้าง ':'')+timeFormat.format(stamp)+' น.':''):null;
+      return row(branch.name, detail, value, reportUrl(branch.code, data.date), available ? 'recorded' : 'pending');
     }), 'ไม่มีสาขาที่เข้าถึงได้');
     renderTasks(visible, false);
     list('home-recent', data.recent.flatMap(event => {
@@ -269,5 +273,5 @@
   window.addEventListener('online', () => void refresh(true));
   window.addEventListener('focus', () => { if (!document.hidden) void refresh(); });
   // A page left open overnight must not label yesterday's totals as today's.
-  setInterval(() => { if (!document.hidden && attemptDay !== today()) void refresh(); }, 60000);
+  setInterval(() => { if (!document.hidden && (attemptDay!==today()||Date.now()-lastAttempt>=120000)) void refresh(); }, 60000);
 })();

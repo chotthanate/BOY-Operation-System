@@ -21,7 +21,8 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
   window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:'owner'}}}})},schema:()=>({rpc:async(name,args)=>{
    window.__calls.push({name,args});const p=args.payload;
    if(window.__sharedRpc&&['get_finance_entry_workspace','get_finance_entry_sync_version','save_finance_entry_day_draft'].includes(name))return window.__sharedRpc(name,args);
-   if(name==='get_daily_catalog')return{data:args.known_version===cat.version?{version:cat.version,not_modified:true}:cat};
+   if(name==='get_daily_catalog')return{data:args.known_version===cat.version?{version:cat.version,not_modified:true}:{...cat,suppliers:[...cat.suppliers,...(window.__newSupplier?[{id:'new-supplier',name:'ผู้ขายทดสอบใหม่'}]:[])]}};
+   if(name==='correct_expense_line'){const bill=Object.values(__publicBills).flat().find(b=>b.lines.some(l=>l.id===p.line_id));const line=bill.lines.find(l=>l.id===p.line_id);bill.total_amount+=Number(p.amount)-line.amount;line.amount=Number(p.amount);line.description=p.description;return{data:{status:'success'}};}
    if(name==='create_expense_category'){const created={id:'created-sub',name:p.name,parent_id:p.parent_id,category_type:'item'};cat.categories.push(created);return{data:{...created,categories:cat.categories}};}
    if(name==='get_finance_entry_workspace'){
     const dates=Object.keys(window.__drafts).filter(d=>window.__drafts[d].data.lines?.some(x=>x.description||x.quantity||x.line_total)).reverse();
@@ -36,7 +37,7 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
    if(name==='save_finance_entry_day_draft'){const rev=window.__drafts[p.target_date]?.revision||0;if(p.expected_revision!==rev)return{error:{code:'P0001',message:'ร่างถูกแก้จากอีกเครื่อง'}};window.__drafts[p.target_date]={revision:rev+1,data:p.data};return{data:{revision:rev+1}};}
    if(name==='record_finance_expenses'){if(window.__fail){window.__fail=false;return{error:{code:'57014',message:'canceling statement due to statement timeout'}};}window.__saved.push(p);const rev=(window.__drafts[p.date]?.revision||0)+1;window.__drafts[p.date]={revision:rev,data:{}};return{data:{status:'Success',draft_revision:rev,transaction_ids:['fixture'],cost_update_queued:branch==='TAWANA'}};}
    if(name==='save_branch_manual_income'){window.__income={cash:p.cash,transfer:p.transfer,government:p.government,other:p.other,other_entries:p.other_entries,revision:(window.__income?.revision||0)+1};return{data:{status:'Success',income:window.__income}};}
-   if(name==='get_branch_finance_day')return{data:{income:window.__income,revenue_mode:manual?'manual':'pos_shift',pos_income:100,expenses:[...(window.__publicBills[args.target_date]||[]),...window.__saved.filter(p=>p.date===args.target_date).map((p,i)=>({id:String(i),status:'confirmed',total_amount:p.lines.reduce((n,x)=>n+x.line_total,0),receiving_status:p.lines[0].receiving_mode==='delivery'?'pending':'received',lines:p.lines.map(x=>({description:x.description,amount:x.line_total,quantity:x.quantity,unit:'กก.',supplier:x.supplier_name}))}))]}};
+   if(name==='get_branch_finance_day')return{data:{can_correct_expenses:true,income:window.__income,revenue_mode:manual?'manual':'pos_shift',pos_income:100,expenses:[...(window.__publicBills[args.target_date]||[]),...window.__saved.filter(p=>p.date===args.target_date).map((p,i)=>({id:String(i),status:'confirmed',total_amount:p.lines.reduce((n,x)=>n+x.line_total,0),receiving_status:p.lines[0].receiving_mode==='delivery'?'pending':'received',lines:p.lines.map(x=>({description:x.description,amount:x.line_total,quantity:x.quantity,unit:'กก.',supplier:x.supplier_name}))}))]}};
    throw Error('unmocked rpc '+name);
   }})})};
  },{cat:purchase,branch,seed,holdWorkspace});
@@ -45,7 +46,8 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
   if(u.pathname==='/stock.html')return r.fulfill({body:'<!doctype html><title>Stock fixture</title>',contentType:'text/html'});
   if(u.pathname.startsWith('/assets/vendor/supabase-'))return r.fulfill({body:'',contentType:'text/javascript'}); // SDK integration is tested separately with the real bundle.
   if(u.pathname.endsWith('boy-auth-guard.js')&&!authorized)return r.fulfill({body:'',contentType:'text/javascript'});
-  if(u.pathname.endsWith('boy-auth-guard.js'))return r.fulfill({body:"window.BOY_AUTH_CONTEXT={user:{id:'owner'}};window.BOY_AUTH_SCREEN?.ready();document.querySelector('#boyAuthPendingStyle')?.remove();document.querySelector('#boyAuthFallback')?.remove();",contentType:'text/javascript'});
+  if(u.pathname.endsWith('boy-auth-guard.js'))return r.fulfill({body:"window.BOY_AUTH_CONTEXT={user:{id:'owner'},profile:{company_role:'admin'}};window.BOY_AUTH_SCREEN?.ready();document.querySelector('#boyAuthPendingStyle')?.remove();document.querySelector('#boyAuthFallback')?.remove();",contentType:'text/javascript'});
+  if(u.pathname==='/master-data.html')return r.fulfill({body:'<button onclick="parent.__newSupplier=true;parent.postMessage({type:\'boy-supplier-saved\',name:\'ผู้ขายทดสอบใหม่\'},location.origin)">บันทึกฟอร์มข้อมูลกลาง</button>',contentType:'text/html'});
   if(u.pathname.endsWith('boy-central-config.js'))return r.fulfill({body:"window.BOY_CENTRAL_CONFIG={url:'https://fixture.invalid',publishableKey:'public-fixture'}",contentType:'text/javascript'});
   const file=path.join(root,u.pathname);if(!file.startsWith(root)||!fs.existsSync(file))return r.fulfill({status:404,body:''});
   return r.fulfill({body:fs.readFileSync(file),contentType:file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':'text/javascript'});
@@ -64,6 +66,24 @@ async function fill(page,index=0){
  assert.equal(await row.locator('[data-field="supplier_name"]').inputValue(),'ผู้ขายเดียว');assert.equal(await row.locator('[data-field="subcategory_id"]').inputValue(),'sub');
 }
 (async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE});try{
+ {
+  const {page}=await setup(browser,'GRILL',390),sel=k=>page.locator('[data-field="'+k+'"]');
+  await sel('quantity').fill('3');await sel('line_total').fill('300');assert.equal(await sel('purchase_price').inputValue(),'100');
+  await sel('purchase_price').fill('50');assert.equal(await sel('quantity').inputValue(),'6');
+  await sel('quantity').fill('5');assert.equal(await sel('line_total').inputValue(),'250');
+  await page.locator('.supplier-shortcut').click();
+  await page.frameLocator('#supplierFrame').getByRole('button',{name:'บันทึกฟอร์มข้อมูลกลาง'}).click();
+  await page.waitForFunction(()=>document.querySelector('[data-field=supplier_name]').value==='ผู้ขายทดสอบใหม่');
+  assert.equal(await sel('line_total').inputValue(),'250');
+  await page.evaluate(()=>{__publicBills['2099-06-20']=[{status:'confirmed',can_correct_amount:true,total_amount:10,lines:[{id:'correction-test',description:'ชื่อผิด',amount:10}]}];});
+  await page.locator('[data-view="history"]').click();await page.locator('#historyDate').fill('2099-06-20');
+  await page.locator('#dayEntries').getByRole('button',{name:'แก้ไขรายการ'}).click();
+  await page.locator('#correctDescription').fill('ชื่อถูก');await page.locator('#correctAmount').fill('15');await page.locator('#correctReason').fill('ตามใบเสร็จ');
+  await page.locator('#saveCorrection').click();await page.locator('#dayEntries').getByText('ชื่อถูก').waitFor();
+  await page.locator('[data-view="entry"]').click();assert.equal(await sel('line_total').inputValue(),'250');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.close();console.log('Three-way calculation, master supplier return and line correction passed');
+ }
  {
   const {page,errors}=await setup(browser,'TAWANA',390,{},true,'&view=history&date=2026-12-01');
   await page.locator('#historyPrev').click();

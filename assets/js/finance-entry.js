@@ -60,7 +60,7 @@
  function backup(data){if(!hasExpenseEntries(data))return;const rows=read(key('backups'),[]);rows.push({at:new Date().toISOString(),data:JSON.parse(JSON.stringify(data))});write(key('backups'),rows);backups();}
  function hasExpenseEntries(data){
   // Partial input is still a draft; UI-only state and a blank card are not.
-  return (data.lines||[]).some(row=>['description','quantity','line_total','supplier_name','note','item_id','expense_item_id','category_id','subcategory_id','unit_id','project_name','investment_category'].some(k=>String(row[k]??'').trim()!=='')||row.is_investment||row.payment_method&&row.payment_method!=='cash'||row.receiving_mode&&row.receiving_mode!=='immediate');
+  return (data.lines||[]).some(row=>['description','quantity','purchase_price','line_total','supplier_name','note','item_id','expense_item_id','category_id','subcategory_id','unit_id','project_name','investment_category'].some(k=>String(row[k]??'').trim()!=='')||row.is_investment||row.payment_method&&row.payment_method!=='cash'||row.receiving_mode&&row.receiving_mode!=='immediate');
  }
  function draftPostingDate(data,currentDay,preserveDate=false){return preserveDate||hasExpenseEntries(data)?data.date||currentDay:currentDay;}
  function useDraft(data,preserveDate=false){state.entryDay=draftPostingDate(data,today(),preserveDate);$('#entryDate').value=state.entryDay;state.lines=Array.isArray(data.lines)&&data.lines.length?data.lines.map(x=>({...line(),...x})): [line()];}
@@ -85,10 +85,35 @@
  async function catalog(force=false){
   const cached=read(key('catalog'));
   // Validate the version once on opening; unchanged catalogs return metadata only.
-  const data=await rpc('get_daily_catalog',{target_branch_code:branch.code,known_version:cached?.schema===2?cached.data.version:null});
+  const data=await rpc('get_daily_catalog',{target_branch_code:branch.code,known_version:!force&&cached?.schema===2?cached.data.version:null});
   const result=data.not_modified?cached.data:data;write(key('catalog'),{schema:2,data:result,at:Date.now()},true);return result;
  }
  function changed(){if(!state.draftLoaded||state.busy||state.switching)return;state.dirty=true;localSave();updateTotal();$('#draftState').textContent='เก็บในเครื่องแล้ว';clearTimeout(state.timer);state.timer=setTimeout(()=>saveDraft().catch(showError),8000);}
+ let supplierTarget;
+ function supplierOptions(){
+  $('#entrySupplierOptions').replaceChildren(...state.catalog.suppliers.map(x=>node('option',{value:x.name})));
+ }
+ function openSupplier(row){
+  if(state.busy||state.switching)return;
+  localSave();supplierTarget={date:state.entryDay,id:row.id};
+  $('#supplierFrame').src='master-data.html?entity=suppliers&quick=supplier';
+  $('#supplierDialog').showModal();
+ }
+ $('#closeSupplierDialog').onclick=()=>$('#supplierDialog').close();
+ $('#supplierDialog').addEventListener('close',()=>{supplierTarget=null;$('#supplierFrame').removeAttribute('src');});
+ window.addEventListener('message',async e=>{
+  if(e.origin!==location.origin||e.source!==$('#supplierFrame').contentWindow||!supplierTarget||!$('#supplierDialog').open)return;
+  if(e.data?.type==='boy-supplier-cancel'){$('#supplierDialog').close();return;}
+  if(e.data?.type!=='boy-supplier-saved'||typeof e.data.name!=='string'||!e.data.name)return;
+  const target=supplierTarget;$('#supplierDialog').close();
+  try{
+   const next=await catalog(true);state.catalog.suppliers=next.suppliers;supplierOptions();
+   const row=state.entryDay===target.date&&!state.switching&&!state.busy&&state.lines.find(l=>l.id===target.id);
+   const matches=next.suppliers.filter(s=>s.name.trim().toLocaleLowerCase('th')===e.data.name.trim().toLocaleLowerCase('th'));
+   if(row&&matches.length===1){row.supplier_name=matches[0].name;changed();render();}
+   notice(matches.length===1?'เพิ่มซัพพลายเออร์แล้ว':'บันทึกในข้อมูลกลางแล้ว · ตรวจชื่อผู้ขายในรายการ');
+  }catch(e){notice('เพิ่มในข้อมูลกลางแล้ว แต่ยังโหลดรายชื่อใหม่ไม่ได้');}
+ });
  async function saveDraft(){
   state.save=state.save.catch(()=>{}).then(async()=>{
    if(state.conflict)throw Error('ร่างถูกแก้จากอีกเครื่อง กรุณาตรวจเทียบก่อนส่ง');
@@ -166,7 +191,7 @@
  }
  function refreshDraft(force=false){
   if(state.refreshing)return state.refreshing;
-  if(!state.session||!state.catalog||state.busy||state.switching||state.conflict||readPending()||document.hidden||$('#entryReview').open)return Promise.resolve();
+  if(!state.session||!state.catalog||state.busy||state.switching||state.conflict||readPending()||document.hidden||$('#entryReview').open||$('#supplierDialog').open)return Promise.resolve();
   if(!force&&Date.now()-(state.lastDraftCheck||0)<5000)return Promise.resolve();
   state.lastDraftCheck=Date.now();const revision=state.revision,date=state.entryDay;
   state.refreshing=(async()=>{
@@ -190,6 +215,48 @@
   const input=node(tag,attrs);input.value=value??'';
   input.addEventListener(tag==='select'?'change':'input',()=>onChange(input.value));
   return node('label',{},[node('span',{text:label}),input]);
+ }
+ const amountFields=['quantity','purchase_price','line_total'];
+ const positive=value=>String(value??'').trim()!==''&&Number.isFinite(Number(value))&&Number(value)>0;
+ function amountCalculation(row,edited){
+  if(edited){
+   const previous=Array.isArray(row.amount_inputs)?row.amount_inputs:amountFields.filter(k=>k!=='purchase_price'&&positive(row[k]));
+   row.amount_inputs=[...previous.filter(k=>amountFields.includes(k)&&k!==edited&&positive(row[k])),...(positive(row[edited])?[edited]:[])].slice(-2);
+   if(!positive(row[edited])&&row.amount_derived&&row.amount_derived!==edited)row[row.amount_derived]='';
+   if(!positive(row[edited])&&row.amount_derived===edited)row.amount_inputs=row.amount_inputs.slice(-1);
+   row.amount_derived='';
+  }
+  const inputs=row.amount_inputs||['quantity','line_total'].filter(k=>positive(row[k]));
+  if(inputs.length!==2||!inputs.every(k=>positive(row[k])))return '';
+  const target=amountFields.find(k=>!inputs.includes(k)),q=Number(row.quantity),p=Number(row.purchase_price),t=Number(row.line_total);
+  const result=target==='line_total'?q*p:target==='purchase_price'?t/q:t/p;
+  if(!positive(result))return '';
+  const rounded=target==='line_total'?Math.round((result+Number.EPSILON*Math.max(1,result))*100)/100:Number(result.toFixed(6));
+  if(!positive(rounded))return '';
+  return {target,value:String(rounded)};
+ }
+ function amountControls(row){
+  const wrap=node('div',{class:'entry-amounts entry-wide'});
+  const hint=node('small',{class:'entry-amount-hint',role:'status',text:'กรอก 2 ช่อง ระบบคำนวณอีกช่อง'});
+  let result=amountCalculation(row);
+  function hintText(){
+   const labels={quantity:'จำนวน',purchase_price:'ราคาต่อหน่วย',line_total:'ยอดรวม'};
+   hint.textContent=result?labels[result.target]+' · คำนวณอัตโนมัติ':'กรอก 2 ช่อง ระบบคำนวณอีกช่อง';
+  }
+  for(const [key,label] of [['quantity','จำนวน'],['purchase_price','ราคาต่อหน่วย'],['line_total','ยอดรวม']]){
+   wrap.append(field(label,'input',result?.target===key?result.value:row[key],{
+    type:'number',min:'0',step:key==='line_total'?'0.01':'any',inputmode:'decimal','data-field':key
+   },value=>{
+    row[key]=value;
+    const oldDerived=row.amount_derived;
+    result=amountCalculation(row,key);
+    if(result){row[result.target]=result.value;row.amount_derived=result.target;}
+    for(const other of amountFields)if(other!==key&&(other===oldDerived||other===result?.target))
+     wrap.querySelector('[data-field="'+other+'"]').value=row[other]??'';
+    hintText();changed();
+   }));
+  }
+  hintText();wrap.append(hint);return wrap;
  }
  function selectField(label,value,rows,attrs,change,placeholder='เลือก'){
   const select=node('select',attrs);select.append(node('option',{value:'',text:placeholder}));
@@ -221,7 +288,7 @@
    row.unit_id=product.purchase_unit_id||state.catalog.item_units.find(x=>x.item_id===sourceId&&x.purchase!==false)?.unit_id||product.base_unit_id||'';
    const suppliers=(state.catalog.item_suppliers||[]).filter(x=>x.item_id===sourceId).map(x=>state.catalog.suppliers.find(s=>s.id===x.supplier_id)?.name).filter(Boolean);
    row.supplier_name=window.BOY_EXPENSE_APP.onlySupplier(suppliers)||'';
-   if(!requirements(row).physical){row.receiving_mode='immediate';if(!product.requires_quantity)row.quantity='';}
+   if(!requirements(row).physical){row.receiving_mode='immediate';if(!product.requires_quantity){row.quantity='';delete row.amount_inputs;delete row.amount_derived;delete row.purchase_price;}}
   }
   notice('');changed();render();
  }
@@ -285,10 +352,8 @@
    const sub=selectField('ประเภทย่อย',row.subcategory_id,subs,{'data-field':'subcategory_id'},value=>{if(value==='__add_category__')return;row.subcategory_id=value;changed();},'ไม่ระบุ');
    sub.querySelector('select').insertAdjacentHTML('beforeend',window.BOY_EXPENSE_APP.addCategoryOption('sub'));grid.append(main,sub);
    }
-   grid.append(field('ยอดเงิน','input',row.line_total,{type:'number',min:'0',step:'0.01',inputmode:'decimal','data-field':'line_total'},v=>{row.line_total=v;changed();updateTotal();}));
-   if(req.quantity){
-    grid.append(field(source?'จำนวน':'จำนวน (ถ้ามี)','input',row.quantity,{type:'number',min:'0',step:'any',inputmode:'decimal','data-field':'quantity'},v=>{row.quantity=v;changed();}));
-   }
+   if(req.quantity)grid.append(amountControls(row));
+   else grid.append(field('ยอดรวม','input',row.line_total,{type:'number',min:'0',step:'0.01',inputmode:'decimal','data-field':'line_total'},v=>{row.line_total=v;changed();}));
    if(req.unit){
     const sourceId=source?.purchased_item_id||row.item_id;
     const options=source?.expense_item_id&&req.physical?c.units.filter(x=>x.id===source.purchase_unit_id):c.item_units.filter(x=>x.item_id===sourceId&&x.purchase!==false).map(x=>c.units.find(u=>u.id===x.unit_id)).filter(Boolean);
@@ -302,6 +367,7 @@
    }
    grid.append(selectField('ชำระด้วย',row.payment_method,[{id:'cash',name:'เงินสด'},{id:'transfer',name:'เงินโอน'},{id:'credit_card',name:'บัตรเครดิต'},{id:'reimbursement_pending',name:'รอเบิกค่าใช้จ่าย'}],{'data-field':'payment_method'},v=>{row.payment_method=v;changed();}));
    grid.append(field('ผู้ขาย / Supplier','input',row.supplier_name,{list:'entrySupplierOptions','data-field':'supplier_name'},v=>{row.supplier_name=v;changed();}));
+   if(window.BOY_AUTH_CONTEXT?.profile?.company_role==='admin')grid.append(button('＋ เพิ่มซัพพลายเออร์','entry-secondary supplier-shortcut',()=>openSupplier(row)));
    grid.append(field('หมายเหตุ','input',row.note,{'data-field':'note'},v=>{row.note=v;changed();}));
    body.append(grid);
    remove.textContent='ลบรายการนี้';remove.className='entry-secondary entry-line-delete';
@@ -504,9 +570,43 @@
   state.incomeLoadRequest=(state.incomeLoadRequest||0)+1;state.incomeLoading=false;
   $('#incomeDate').value=date;$('#incomeDate').readOnly=true;showIncome(result.income);restoreIncomeDraft(date,result.income);toggleIncome(true);incomeLock();$('#historyIncomeBody').append($('#incomeCard'));$('#historyIncomeDialog').showModal();
  }
- function dayBill(bill){
+ let correction;
+ function openCorrection(bill,row,date,reload){
+  correction={bill,row,date,reload,pending:null};
+  $('#correctDescription').value=row.description||'';
+  $('#correctAmount').value=row.amount;
+  $('#correctAmount').readOnly=!bill.can_correct_amount;
+  ['correctDescription','correctAmount','correctReason'].forEach(id=>$('#'+id).disabled=false);
+  $('#correctAmount').title=bill.can_correct_amount?'':'ยอดนี้แก้ตรงไม่ได้ เพราะมีผลกับสต็อกหรือการชำระ';
+  $('#correctReason').value='';$('#correctError').hidden=!!bill.can_correct_amount;
+  $('#correctError').textContent=bill.can_correct_amount?'':'บิลนี้แก้ได้เฉพาะชื่อรายการ หากต้องแก้ยอดให้ใช้รายการปรับปรุง';
+  $('#expenseCorrection').showModal();
+ }
+ $('#cancelCorrection').onclick=()=>$('#expenseCorrection').close();
+ $('#expenseCorrection').addEventListener('cancel',e=>{if($('#saveCorrection').disabled)e.preventDefault();});
+ $('#expenseCorrectionForm').onsubmit=async e=>{
+  e.preventDefault();if(!correction||$('#saveCorrection').disabled)return;
+  const task=correction,input=$('#correctDescription'),amount=$('#correctAmount'),reason=$('#correctReason'),error=$('#correctError'),save=$('#saveCorrection');
+  const payload=task.pending||{line_id:task.row.id,request_id:crypto.randomUUID(),description:input.value.trim(),amount:amount.value,reason:reason.value.trim(),expected_amount:task.row.amount,expected_description:task.row.description};
+  if(!payload.description||!payload.reason){error.textContent='กรอกชื่อและเหตุผลที่แก้ไข';error.hidden=false;return;}
+  task.pending=payload;[input,amount,reason,save,$('#cancelCorrection')].forEach(el=>el.disabled=true);
+  try{
+   const result=await rpc('correct_expense_line',{payload});
+   if(result?.status!=='success')throw Error('ฐานกลางยังไม่ยืนยัน');
+   task.pending=null;$('#expenseCorrection').close();state.dayCache.delete(task.date);
+   notice('บันทึกการแก้ไขแล้ว');void task.reload();
+  }catch(e){
+   if(e.definitive)task.pending=null;
+   error.textContent=e.message;error.hidden=false;
+  }finally{
+   [input,amount,reason].forEach(el=>el.disabled=!!task.pending);
+   save.disabled=false;$('#cancelCorrection').disabled=false;
+  }
+ };
+ function dayBill(bill,correctionContext=null){
   const article=node('article',{class:'day-bill '+(bill.status==='confirmed'?'':'voided')});article.append(node('header',{},[node('strong',{text:money(bill.total_amount)+' บาท'}),node('span',{text:[bill.status==='confirmed'?'บันทึกแล้ว':'ยกเลิก',bill.accounting_class==='capital'?'เงินลงทุน':'',bill.receiving_status==='pending'?'รอรับสินค้า':bill.receiving_status==='received'?'รับแล้ว':bill.payment_method].filter(Boolean).join(' · ')})]));
-  const ol=node('ol');(bill.lines||[]).forEach(x=>ol.append(node('li',{},[node('div',{class:'day-line'},[node('strong',{text:x.description}),node('b',{text:money(x.amount)})]),node('small',{text:[Number(x.quantity)?x.quantity+' '+(x.unit||''):'',x.supplier].filter(Boolean).join(' · ')})])));
+  const ol=node('ol');(bill.lines||[]).forEach(x=>ol.append(node('li',{},[node('div',{class:'day-line'},[node('strong',{text:x.description}),node('b',{text:money(x.amount)})]),node('small',{text:[Number(x.quantity)?x.quantity+' '+(x.unit||''):'',x.supplier].filter(Boolean).join(' · ')}),
+   correctionContext&&bill.status==='confirmed'&&x.id?button('แก้ไขรายการ','entry-secondary',()=>openCorrection(bill,x,correctionContext.date,correctionContext.reload)):null])));
   article.append(ol);return article;
  }
  let postingRequest=0;
@@ -525,7 +625,8 @@
    bills.flatMap(bill=>bill.lines||[]).slice(0,2).forEach(row=>preview.append(node('li',{},[node('span',{text:row.description}),node('b',{text:money(row.amount)})])));
    const more=node('details',{class:'posted-details'},[node('summary',{text:'ดูทั้งหมด '+count+' รายการ'})]);
    list.append(preview,more);
-   more.addEventListener('toggle',()=>{if(more.open&&more.childElementCount===1)more.append(...bills.map(dayBill));preview.hidden=more.open;});
+   const context=result.can_correct_expenses?{date,reload:()=>loadPostingDay(true)}:null;
+   more.addEventListener('toggle',()=>{if(more.open&&more.childElementCount===1)more.append(...bills.map(bill=>dayBill(bill,context)));preview.hidden=more.open;});
   }catch(e){
    if(request!==postingRequest||date!==state.entryDay)return;
    summary.textContent='โหลดรายการที่บันทึกแล้วไม่สำเร็จ';
@@ -549,7 +650,7 @@
      const link=button('ดูรายวัน','entry-secondary',()=>{$('#historyDate').value=d.date;setHistoryMode('day');});
      return node('section',{class:'history-day-group'},[node('header',{},[
       node('strong',{text:title.format(new Date(d.date+'T12:00:00Z'))}),link
-     ]),...d.bills.map(dayBill)]);
+     ]),...d.bills.map(bill=>dayBill(bill))]);
     }));
     if(!result.days.length)$('#dayEntries').textContent='ยังไม่มีรายจ่ายในเดือนที่เลือก';
     return;
@@ -563,7 +664,8 @@
     node('strong',{text:'รายรับอื่น · '+money(result.income.other)+' บาท'}),
     node('ul',{},other.map(x=>node('li',{},[node('span',{text:x.note||'ไม่มีหมายเหตุ'}),node('span',{text:money(x.amount)+' บาท'})])))
    ]));
-   $('#dayEntries').replaceChildren(...result.expenses.map(dayBill));
+   const context=result.can_correct_expenses?{date,reload:loadDay}:null;
+   $('#dayEntries').replaceChildren(...result.expenses.map(bill=>dayBill(bill,context)));
    if(!result.expenses.length)$('#dayEntries').textContent='ยังไม่มีรายจ่ายในวันที่เลือก';
   }catch(e){if(request===historyRequest)$('#dayEntries').textContent='โหลดไม่สำเร็จ · '+e.message;}
  }
@@ -591,7 +693,7 @@
    // WebKit may retain inherited hidden visibility after removing the auth style.
    document.documentElement.dataset.financeReady='true';
    const units=new Map(cat.units.map(x=>[x.id,x.name]));cat.items.forEach(x=>{x.option=x.name+' · '+(units.get(x.base_unit_id)||'ค่าใช้จ่าย')+' · '+x.code;$('#entryProductOptions').append(node('option',{value:x.option}));});
-   cat.suppliers.forEach(x=>$('#entrySupplierOptions').append(node('option',{value:x.name})));
+   supplierOptions();
    window.BOY_EXPENSE_APP.configureCategories({branchCode:branch.code,categories:async()=>state.catalog.categories,rpc,
     onCreated:async(result,context)=>{state.catalog.categories=result.categories.filter(x=>x.category_type==='item');write(key('catalog'),{schema:2,data:state.catalog,at:Date.now()},true);const row=state.lines.find(x=>x.id===context.lineId);if(row&&result.categories.some(x=>x.id===result.id)){row.category_id=result.parent_id||result.id;row.subcategory_id=result.parent_id?result.id:'';}changed();render();}});
    const legacyLocal=read(key('draft'));

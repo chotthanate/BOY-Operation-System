@@ -48,10 +48,14 @@ begin
         select (d->>'income')::numeric into expected from jsonb_array_elements(dashboard->'branches') d
         where d->>'code'=row_->>'code';
         if (row_->>'sales')::numeric is distinct from expected then raise exception 'sales reconciliation failed'; end if;
+      elsif row_->>'sales_status'='provisional' then
+        if jsonb_typeof(row_->'sales') is distinct from 'number' or row_->>'sales_source' not in ('gpos','pos') then
+          raise exception 'provisional source missing';
+        end if;
       elsif jsonb_typeof(row_->'sales') is distinct from 'null' then
         raise exception 'unrecorded sale must be null';
       end if;
-      if (row_ - array['code','name','sales','sales_status','can_enter_expenses','draft_count','draft_date','receipts','reimbursements']) <> '{}'::jsonb then
+      if (row_ - array['code','name','sales','sales_status','sales_source','sales_at','can_enter_expenses','draft_count','draft_date','receipts','reimbursements']) <> '{}'::jsonb then
         raise exception 'unexpected branch payload fields';
       end if;
     end loop;

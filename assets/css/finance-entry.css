@@ -49,6 +49,15 @@ html[data-finance-ready="true"] .entry-shell{visibility:visible}
 .posted-details summary{cursor:pointer;color:var(--green);padding:10px 0;font-weight:700}
 .posted-details .day-bill{background:white}
 .new-expense-heading{margin:14px 0 8px}
+.entry-amounts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.entry-amounts input{padding:8px}
+.entry-amount-hint{grid-column:1/-1;color:var(--muted)}
+.supplier-shortcut{align-self:end;justify-self:start}
+#supplierDialog{width:min(780px,calc(100% - 20px));height:min(760px,92dvh);padding:12px;border:1px solid var(--line);border-radius:14px}
+#supplierDialog::backdrop,#expenseCorrection::backdrop{background:#173b3177}
+#supplierDialog header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#supplierDialog iframe{display:block;width:100%;height:calc(100% - 52px);border:0}
+#expenseCorrection{width:min(520px,calc(100% - 24px));border:1px solid var(--line);border-radius:14px;padding:16px;color:var(--ink)}
 #entryLines input{scroll-margin-top:78px}
 .history-date-controls input{width:100%;min-width:0}
 .history-date-controls button{height:44px;padding:0;font-size:1.35rem}
