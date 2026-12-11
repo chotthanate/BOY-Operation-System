@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f3f8f5"><title>ค่าใช้จ่ายบ้าน | BOY Operations</title>
+<link rel="stylesheet" href="assets/css/finance-entry.css?v=20261212-expense-edit">
+<style id="boyAuthPendingStyle">html{visibility:hidden}</style>
+<style>
+html[data-household-ready="true"] .entry-shell{visibility:visible}
+.house-links{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 14px}.house-links a{display:flex;align-items:center;min-height:44px}
+.house-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.house-heading h1,.house-heading h2{margin:0}.house-list{list-style:none;padding:0;margin:0}
+.house-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.house-list li>span{overflow-wrap:anywhere}.house-list small{display:block;color:var(--muted)}
+.house-list li>strong{white-space:nowrap}#houseItems{max-width:100%;overflow-wrap:anywhere}
+#houseItemDialog{width:min(420px,calc(100% - 24px));border:1px solid var(--line);border-radius:16px;padding:18px;color:var(--ink)}
+#houseItemDialog::backdrop{background:#17352e80}#houseItemDialog h2{margin:0 0 12px}
+</style></head>
+<body data-require-online="1">
+<div id="boyAuthFallback" role="status">กำลังตรวจสอบการเข้าใช้…</div>
+<script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script>
+<header class="entry-header"><strong>ค่าใช้จ่ายบ้าน</strong></header>
+<main class="entry-shell">
+ <nav class="house-links" aria-label="ทางลัด"><a href="expenses.html">‹ รายจ่ายร้าน</a><a href="index.html">หน้าแรก</a></nav>
+ <p id="houseStatus" class="entry-notice" role="status" hidden></p>
+ <section id="houseEntry" class="entry-panel" hidden>
+  <div class="house-heading"><h1>บันทึกรายจ่ายบ้าน</h1><button id="openHouseItem" type="button" class="entry-secondary">＋ เพิ่มชื่อไว้ใช้ซ้ำ</button></div>
+  <form id="houseForm"><div class="entry-fields">
+   <label class="entry-wide">รายการ<input id="houseDescription" list="houseItems" autocomplete="off" maxlength="250" required placeholder="พิมพ์ชื่อหรือเลือกจากรายการของบ้าน"></label><datalist id="houseItems"></datalist>
+   <label>วันที่<input id="houseDate" type="date" required></label>
+   <label>ยอดรวม (บาท)<input id="houseAmount" type="number" inputmode="decimal" min="0.01" max="999999999999.99" step="0.01" required></label>
+   <label>ชำระด้วย<select id="houseMethod"><option value="cash">เงินสด</option><option value="transfer">เงินโอน</option><option value="credit_card">บัตรเครดิต</option></select></label>
+   <label class="entry-wide">หมายเหตุ<input id="houseNote" maxlength="500"></label>
+  </div><div class="entry-actions"><button id="saveHouseExpense" class="entry-primary" type="submit">บันทึกรายจ่ายบ้าน</button></div></form>
+ </section>
+ <section id="houseHistory" class="entry-panel" hidden>
+  <div class="house-heading"><h2>ประวัติรายจ่ายบ้าน</h2><div class="history-period" aria-label="เดือนรายจ่าย">
+   <button id="housePrevMonth" type="button" class="entry-secondary" aria-label="เดือนก่อนหน้า">‹</button>
+   <label>เดือน <select id="houseMonth"></select></label>
+   <label>ปี <select id="houseYear"></select></label>
+   <button id="houseNextMonth" type="button" class="entry-secondary" aria-label="เดือนถัดไป">›</button>
+  </div></div>
+  <p id="houseTotal" role="status"></p><ul id="houseRows" class="house-list"></ul>
+ </section>
+</main>
+<dialog id="houseItemDialog" aria-labelledby="houseItemTitle">
+ <h2 id="houseItemTitle">เพิ่มรายการของบ้าน</h2>
+ <form id="houseItemForm"><div class="entry-fields"><label class="entry-wide">ชื่อรายการ<input id="houseItemName" required maxlength="120"></label></div>
+ <p id="houseItemError" class="entry-notice" role="alert" hidden></p>
+ <div class="entry-actions"><button id="closeHouseItem" class="entry-secondary" type="button">ยกเลิก</button><button id="saveHouseItem" class="entry-primary" type="submit">บันทึกชื่อ</button></div></form>
+</dialog>
+<script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js"></script>
+<script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261212-1"></script>
+</body></html>
