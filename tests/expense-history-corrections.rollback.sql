@@ -31,7 +31,7 @@ begin
  select l.value->'edit' into strict before_line from jsonb_array_elements(boy_central.get_branch_finance_day(b.code,day_)->'expenses') bill,
   lateral jsonb_array_elements(bill->'lines') l where l.value->>'id'=line_::text;
  req:=jsonb_build_object('line_id',line_,'request_id',gen_random_uuid(),'description','QA corrected',
-  'reason','QA correction','amount',100,'expected_amount',100,'expected_description','QA plain 1','expected_details',before_line,
+  'amount',100,'expected_amount',100,'expected_description','QA plain 1','expected_details',before_line,
   'note','QA note','supplier_name','QA supplier','subcategory_id',sub,'quantity',2,'unit_id',unit_,
   'payment_method','reimbursement_pending','expected_payment_method','cash','expected_payment_status','paid','expected_payment_amount',150);
  begin
@@ -47,6 +47,8 @@ begin
  if not exists(select 1 from boy_central.payments where id=pay and method='reimbursement_pending' and status='pending' and amount=150 and paid_at is null)
   or (select count(*) from boy_central.payments where transaction_id=cash_bill)<>1
   or (select count(*) from boy_central.audit_log where entity_id=line_::text and action='correct_expense_line')<>1
+  or not exists(select 1 from boy_central.audit_log where entity_id=line_::text and action='correct_expense_line'
+   and actor_user_id=actor and after_data->>'reason' is null and after_data->>'payment_method'='reimbursement_pending')
   or not exists(select 1 from boy_central.transaction_lines where id=line_ and description='QA corrected' and note='QA note'
    and supplier_name_raw='QA supplier' and subcategory_id=sub and quantity=2 and unit_id=unit_)
   or not exists(select 1 from boy_central.transaction_lines where transaction_id=cash_bill and description='QA plain 2' and line_total=50)
@@ -54,7 +56,7 @@ begin
     where x->>'id'=pay::text and (x->>'total_amount')::numeric=150 and jsonb_array_length(x->'lines')=2)
  then raise exception 'Bill did not move into reimbursement exactly once';end if;
  stock_req:=jsonb_build_object('line_id',stock_line,'request_id',gen_random_uuid(),'description','QA purchased','expected_description','QA purchased',
-  'reason','QA stock payment only','amount',356,'expected_amount',356,'payment_method','reimbursement_pending',
+  'reason','  ','amount',356,'expected_amount',356,'payment_method','reimbursement_pending',
   'expected_payment_method','transfer','expected_payment_status','paid','expected_payment_amount',356);
  perform boy_central.correct_expense_line(stock_req);
  if not exists(select 1 from boy_central.payments where id=stock_pay and method='reimbursement_pending' and status='pending' and amount=356)

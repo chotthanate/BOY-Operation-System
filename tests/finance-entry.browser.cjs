@@ -151,10 +151,11 @@ async function fill(page,index=0){
   const paymentSelect=page.locator('#expenseCorrection').getByRole('combobox',{name:/^ช่องทางชำระเงิน/});
   assert.equal(await paymentSelect.inputValue(),'reimbursement_pending');
   await paymentSelect.selectOption('cash');
-  await page.locator('#correctReason').fill('ตรวจใบเสร็จอีกครั้ง');
+  assert.equal(await page.locator('#correctReason').inputValue(),'');
   await page.locator('#correctWholeBill').check();
   await page.locator('#saveCorrection').click();
   await posted.locator('header').getByText(/เงินสด/).waitFor();
+  assert.equal(await page.evaluate(()=>__calls.filter(x=>x.name==='correct_expense_line').at(-1).args.payload.reason),'');
   assert.equal(await page.locator('#postedExpenseLines details').getAttribute('open'),'');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.close();console.log('Three-way calculation, master supplier return and line correction passed');

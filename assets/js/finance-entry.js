@@ -741,7 +741,7 @@
     expected_payment_method:payment.method,expected_payment_status:payment.status,expected_payment_amount:payment.amount,
     confirm_whole_bill:$('#correctWholeBill').checked});
   }
-  if(!payload.description||!payload.reason){error.textContent='กรอกชื่อและเหตุผลที่แก้ไข';error.hidden=false;return;}
+  if(!payload.description){error.textContent='กรอกชื่อรายการ';error.hidden=false;return;}
   task.pending=payload;[...correctionFields,'saveCorrection','cancelCorrection'].forEach(id=>$('#'+id).disabled=true);
   try{
    const result=await rpc('correct_expense_line',{payload});
