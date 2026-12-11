@@ -4,15 +4,20 @@
 <link rel="stylesheet" href="assets/css/finance-entry.css?v=20261212-expense-edit">
 <style id="boyAuthPendingStyle">html{visibility:hidden}</style>
 <style>
-html[data-household-ready="true"] .entry-shell{visibility:visible}
+html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"] .entry-shell>section{visibility:visible}
 .house-links{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 14px}.house-links a{display:flex;align-items:center;min-height:44px}
 .house-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .house-heading h1,.house-heading h2{margin:0}.house-list{list-style:none;padding:0;margin:0}
 .house-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .house-list li>span{overflow-wrap:anywhere}.house-list small{display:block;color:var(--muted)}
 .house-list li>strong{white-space:nowrap}#houseItems{max-width:100%;overflow-wrap:anywhere}
-#houseItemDialog{width:min(420px,calc(100% - 24px));border:1px solid var(--line);border-radius:16px;padding:18px;color:var(--ink)}
-#houseItemDialog::backdrop{background:#17352e80}#houseItemDialog h2{margin:0 0 12px}
+.house-dialog{width:min(520px,calc(100% - 24px));max-height:90dvh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:18px;color:var(--ink)}
+.house-dialog::backdrop{background:#17352e80}.house-dialog h2{margin:0 0 12px}
+.house-catalog{margin:12px 0;color:var(--muted)}.house-catalog summary{cursor:pointer;padding:8px 0}
+.house-catalog button{margin:4px 4px 4px 0}.house-row-edit{grid-column:1/-1;justify-self:start;padding:6px 12px;min-height:44px}
+.house-dates{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 14px}
+.house-dates input,.house-dates select{min-height:44px;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+#houseDraftDays button{margin:0 5px 8px 0}.house-status{font-size:14px}
 </style></head>
 <body data-require-online="1">
 <div id="boyAuthFallback" role="status">กำลังตรวจสอบการเข้าใช้…</div>
@@ -21,15 +26,22 @@ html[data-household-ready="true"] .entry-shell{visibility:visible}
 <main class="entry-shell">
  <nav class="house-links" aria-label="ทางลัด"><a href="expenses.html">‹ รายจ่ายร้าน</a><a href="index.html">หน้าแรก</a></nav>
  <p id="houseStatus" class="entry-notice" role="status" hidden></p>
+ <nav id="houseTabs" class="entry-tabs" aria-label="รายจ่ายบ้าน" hidden><button id="houseEntryTab" class="active" type="button">บันทึก</button><button id="houseHistoryTab" type="button">ประวัติ</button></nav>
  <section id="houseEntry" class="entry-panel" hidden>
-  <div class="house-heading"><h1>บันทึกรายจ่ายบ้าน</h1><button id="openHouseItem" type="button" class="entry-secondary">＋ เพิ่มชื่อไว้ใช้ซ้ำ</button></div>
-  <form id="houseForm"><div class="entry-fields">
-   <label class="entry-wide">รายการ<input id="houseDescription" list="houseItems" autocomplete="off" maxlength="250" required placeholder="พิมพ์ชื่อหรือเลือกจากรายการของบ้าน"></label><datalist id="houseItems"></datalist>
-   <label>วันที่<input id="houseDate" type="date" required></label>
-   <label>ยอดรวม (บาท)<input id="houseAmount" type="number" inputmode="decimal" min="0.01" max="999999999999.99" step="0.01" required></label>
-   <label>ชำระด้วย<select id="houseMethod"><option value="cash">เงินสด</option><option value="transfer">เงินโอน</option><option value="credit_card">บัตรเครดิต</option></select></label>
-   <label class="entry-wide">หมายเหตุ<input id="houseNote" maxlength="500"></label>
-  </div><div class="entry-actions"><button id="saveHouseExpense" class="entry-primary" type="submit">บันทึกรายจ่ายบ้าน</button></div></form>
+  <h1>บันทึกรายจ่ายบ้าน</h1>
+  <label class="posting-date-label" for="houseDate">วันที่รายจ่าย</label>
+  <div class="posting-date-controls"><button id="housePrevDay" type="button" class="entry-secondary" aria-label="วันก่อนหน้า">‹</button><input id="houseDate" type="date">
+   <button id="houseNextDay" type="button" class="entry-secondary" aria-label="วันถัดไป">›</button><button id="houseToday" type="button" class="entry-secondary">วันนี้</button></div>
+  <div id="houseDraftDays"></div>
+  <details id="housePosted" class="posted-expenses"><summary id="housePostedTitle">รายการที่บันทึกแล้ว</summary><ul id="housePostedRows" class="house-list"></ul></details>
+  <details class="house-catalog"><summary>จัดการรายการและประเภทของบ้าน</summary>
+   <button id="openHouseItem" type="button" class="entry-secondary">＋ เพิ่มชื่อรายการ</button>
+   <button id="openHouseCategory" type="button" class="entry-secondary">＋ เพิ่มประเภท</button>
+  </details>
+  <h2 class="new-expense-heading">รายการใหม่</h2>
+  <form id="houseForm"><div id="houseLines"></div><div id="houseDraftTotal" class="entry-total"></div>
+   <div class="entry-actions"><button id="addHouseLine" class="entry-secondary" type="button">＋ เพิ่มรายการ</button><button id="saveHouseExpense" class="entry-primary" type="submit">บันทึกรายจ่ายบ้าน</button></div>
+  </form>
  </section>
  <section id="houseHistory" class="entry-panel" hidden>
   <div class="house-heading"><h2>ประวัติรายจ่ายบ้าน</h2><div class="history-period" aria-label="เดือนรายจ่าย">
@@ -41,13 +53,30 @@ html[data-household-ready="true"] .entry-shell{visibility:visible}
   <p id="houseTotal" role="status"></p><ul id="houseRows" class="house-list"></ul>
  </section>
 </main>
-<dialog id="houseItemDialog" aria-labelledby="houseItemTitle">
+<datalist id="houseItems"></datalist>
+<dialog id="houseItemDialog" class="house-dialog" aria-labelledby="houseItemTitle">
  <h2 id="houseItemTitle">เพิ่มรายการของบ้าน</h2>
  <form id="houseItemForm"><div class="entry-fields"><label class="entry-wide">ชื่อรายการ<input id="houseItemName" required maxlength="120"></label></div>
  <p id="houseItemError" class="entry-notice" role="alert" hidden></p>
  <div class="entry-actions"><button id="closeHouseItem" class="entry-secondary" type="button">ยกเลิก</button><button id="saveHouseItem" class="entry-primary" type="submit">บันทึกชื่อ</button></div></form>
 </dialog>
+<dialog id="houseCategoryDialog" class="house-dialog" aria-labelledby="houseCategoryTitle"><h2 id="houseCategoryTitle">เพิ่มประเภทของบ้าน</h2>
+ <form id="houseCategoryForm"><div class="entry-fields">
+  <label class="entry-wide">อยู่ใต้ประเภทหลัก<select id="houseCategoryParent"></select></label>
+  <label class="entry-wide">ชื่อประเภท<input id="houseCategoryName" required maxlength="120"></label>
+ </div><p id="houseCategoryError" class="entry-notice" role="alert" hidden></p>
+ <div class="entry-actions"><button id="closeHouseCategory" class="entry-secondary" type="button">ยกเลิก</button><button id="saveHouseCategory" class="entry-primary" type="submit">บันทึกประเภท</button></div></form>
+</dialog>
+<dialog id="houseReview" class="house-dialog" aria-labelledby="houseReviewTitle"><h2 id="houseReviewTitle">ตรวจสอบรายจ่ายบ้าน</h2>
+ <p id="houseReviewSummary"></p><p id="houseReviewError" class="entry-notice" role="alert" hidden></p>
+ <div class="entry-actions"><button id="closeHouseReview" class="entry-secondary" type="button">กลับไปแก้ไข</button><button id="confirmHouseSave" class="entry-primary" type="button">ยืนยันบันทึก</button></div>
+</dialog>
+<dialog id="houseEdit" class="house-dialog" aria-labelledby="houseEditTitle"><h2 id="houseEditTitle">แก้ไขรายจ่ายบ้าน</h2>
+ <form id="houseEditForm"><label>วันที่ <input id="houseEditDate" type="date" required></label><div id="houseEditFields"></div>
+ <p id="houseEditError" class="entry-notice" role="alert" hidden></p>
+ <div class="entry-actions"><button id="closeHouseEdit" class="entry-secondary" type="button">ยกเลิก</button><button id="confirmHouseEdit" class="entry-primary" type="submit">บันทึกการแก้ไข</button></div></form>
+</dialog>
 <script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js"></script>
 <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script>
-<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261212-1"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261212-workspace"></script>
 </body></html>

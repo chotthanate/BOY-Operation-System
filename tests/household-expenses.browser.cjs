@@ -7,7 +7,7 @@ const root=path.resolve(__dirname,'..');
   const page=await browser.newPage({viewport:{width:390,height:850}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
-   window.__entries=[];window.__items=[];window.__calls=[];window.__failOnce=true;
+   window.__entries=[];window.__items=[];window.__categories=[];window.__calls=[];window.__failOnce=true;
   });
   await page.route('**/*',route=>{
    const u=new URL(route.request().url());if(u.origin!=='https://fixture.local')return route.fulfill({body:'',contentType:'text/javascript'});
@@ -16,11 +16,15 @@ const root=path.resolve(__dirname,'..');
     window.BOY_AUTH_CONTEXT={user:{id:'fixture'},profile:{company_role:'admin'}};
     window.BOY_AUTH_CLIENT={schema:()=>({rpc:(name,args)=>({abortSignal:async()=>{
      __calls.push({name,args});
-     if(name==='get_household_expenses'){const entries=__entries.filter(x=>x.expense_date.slice(0,7)===args.target_month.slice(0,7));
-      return{data:{entries,total:entries.reduce((s,x)=>s+Number(x.amount),0),items:__items}};}
+     if(name==='get_household_workspace'){const entries=__entries.filter(x=>args.monthly?x.expense_date.slice(0,7)===args.target_date.slice(0,7):x.expense_date===args.target_date);
+      return{data:{entries,total:entries.reduce((s,x)=>s+Number(x.amount),0),items:__items,categories:__categories}};}
      if(name==='add_household_item'){const item={id:'home-item',name:args.payload.name};__items.push(item);return{data:item};}
-     if(name==='record_household_expense'){if(__failOnce){__failOnce=false;return{error:{message:'ยังไม่ได้รับการยืนยัน'}};}
-      __entries.push(args.payload);return{data:{status:'success'}};}
+     if(name==='add_household_category'){const item={id:'cat-'+__categories.length,...args.payload};__categories.push(item);return{data:item};}
+     if(name==='write_household_workspace'){if(__failOnce){__failOnce=false;return{error:{message:'ยังไม่ได้รับการยืนยัน'}};}
+      const p=args.payload;
+      if(p.edit_id){const target=__entries.find(x=>x.id===p.edit_id);Object.assign(target,p.lines[0],{expense_date:p.expense_date,revision:target.revision+1});}
+      else p.lines.forEach(row=>__entries.push({...row,id:'home-'+__entries.length,revision:0,expense_date:p.expense_date}));
+      return{data:{status:'success'}};}
      throw Error('unexpected RPC '+name);
     }})})};
     window.BOY_AUTH_SCREEN?.ready();document.querySelector('#boyAuthPendingStyle')?.remove();
@@ -34,19 +38,42 @@ const root=path.resolve(__dirname,'..');
    throw Error(`${e.message}\n${errors.join('\n')}\n${await page.locator('#houseStatus').textContent()}\n${JSON.stringify(debug)}`);
   });
   assert.equal(await page.locator('#houseItems option').count(),0);
+  await page.locator('.house-catalog summary').click();
   await page.locator('#openHouseItem').click();await page.locator('#houseItemName').fill('ค่าดูแลบ้าน');
   await page.locator('#saveHouseItem').click();
   await page.locator('#houseItemDialog').waitFor({state:'hidden'});
-  assert.equal(await page.locator('#houseDescription').inputValue(),'ค่าดูแลบ้าน');
-  await page.locator('#houseDate').fill('2026-11-25');await page.locator('#houseAmount').fill('350.50');
-  await page.locator('#houseMethod').selectOption('credit_card');await page.locator('#saveHouseExpense').click();
+  await page.locator('#houseDate').fill('2026-11-25');
+  let line=page.locator('#houseLines .expense-card').last();
+  await line.locator('[data-field=description]').fill('ค่าดูแลบ้าน');
+  await line.locator('[data-field=quantity]').fill('2');await line.locator('[data-field=unit_price]').fill('175.25');
+  assert.equal(await line.locator('[data-field=amount]').inputValue(),'350.5');
+  await line.locator('[data-field=payment_method]').selectOption('credit_card');
+  await page.locator('#houseNextDay').click();await page.locator('#housePrevDay').click();
+  assert.equal(await line.locator('[data-field=description]').inputValue(),'ค่าดูแลบ้าน');
+  await page.locator('#addHouseLine').click();
+  await line.locator('[data-field=description]').fill('พิมพ์ชื่อใหม่ได้เลย');
+  await line.locator('[data-field=amount]').fill('29.50');
+  await page.locator('#saveHouseExpense').click();
+  await page.locator('#houseReviewSummary').getByText(/2 รายการ/).waitFor();
+  await page.locator('#confirmHouseSave').click();
   await page.getByText('ยังไม่ได้รับการยืนยัน').waitFor();
-  assert.equal(await page.locator('#houseAmount').isDisabled(),true);
-  await page.locator('#saveHouseExpense').click();await page.locator('#houseRows').getByText('ค่าดูแลบ้าน').waitFor();
-  const calls=await page.evaluate(()=>__calls.filter(x=>x.name==='record_household_expense').map(x=>x.args.payload));
+  await page.locator('#confirmHouseSave').click();await page.locator('#housePostedRows').getByText('ค่าดูแลบ้าน').waitFor();
+  const calls=await page.evaluate(()=>__calls.filter(x=>x.name==='write_household_workspace').map(x=>x.args.payload));
   assert.deepEqual(calls,[calls[0],calls[0]]);
-  assert.equal(calls[0].item_id,'home-item');assert.equal(calls[0].payment_method,'credit_card');
-  assert.match(await page.locator('#houseTotal').textContent(),/350.50/);
+  assert.equal(calls[0].lines[0].item_id,'home-item');assert.equal(calls[0].lines[0].payment_method,'credit_card');
+  assert.equal(calls[0].lines[0].category_id,null);assert.equal(calls[0].lines[1].subcategory_id,null);
+  await page.locator('#openHouseCategory').click();await page.locator('#houseCategoryName').fill('บำรุงบ้าน');await page.locator('#saveHouseCategory').click();
+  await page.locator('#houseCategoryDialog').waitFor({state:'hidden'});
+  await page.locator('#openHouseCategory').click();await page.locator('#houseCategoryParent').selectOption('cat-0');
+  await page.locator('#houseCategoryName').fill('ค่าช่าง');await page.locator('#saveHouseCategory').click();
+  await page.locator('#houseCategoryDialog').waitFor({state:'hidden'});
+  await page.locator('#housePostedRows li').filter({hasText:'ค่าดูแลบ้าน'}).getByRole('button',{name:'แก้ไขรายการ'}).click();
+  await page.locator('#houseEdit [data-field=category_id]').selectOption('cat-0');
+  await page.locator('#houseEdit [data-field=subcategory_id]').selectOption('cat-1');
+  await page.locator('#confirmHouseEdit').click();
+  await page.locator('#housePostedRows').getByText(/ค่าช่าง/).waitFor();
+  await page.locator('#houseHistoryTab').click();await page.locator('#houseRows').getByText('ค่าดูแลบ้าน').waitFor();
+  assert.match(await page.locator('#houseTotal').textContent(),/380.00/);
   await page.locator('#houseMonth').selectOption('10');await page.getByText('ยังไม่มีรายจ่ายบ้านในเดือนนี้').waitFor();
   await page.locator('#houseNextMonth').click();await page.locator('#houseRows').getByText('ค่าดูแลบ้าน').waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
