@@ -29,7 +29,7 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   const expenseNavigation = request.mode === "navigate" && url.origin === self.location.origin
-    && ["expenses.html", "household-expenses.html"].some(page => url.pathname === new URL(page, self.registration.scope).pathname);
+    && ["expenses.html", "household-expenses.html", "reimbursements.html"].some(page => url.pathname === new URL(page, self.registration.scope).pathname);
   // A deployment can change the expense dialog while an old HTML shell is
   // still fresh in the browser HTTP cache. Validate HTML before opening it.
   let persist = Promise.resolve();
