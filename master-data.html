@@ -415,7 +415,11 @@
           if(editing?.base_unit_id&&String(editing.base_unit_id)!==purchaseBase){
             const units=referenceCache.units?.rows||[],oldUnit=units.find(u=>String(u.unit_id)===String(editing.base_unit_id)),newUnit=units.find(u=>String(u.unit_id)===purchaseBase);
             if(!oldUnit||!newUnit){alert('ข้อมูลหน่วยยังไม่ครบ กรุณาเปิดรายการใหม่');return}
-            if(!confirm(`เปลี่ยนหน่วยฐาน: ${oldUnit['ชื่อหน่วย']} → ${newUnit['ชื่อหน่วย']}\n\nยืนยันว่า 1 ${oldUnit['ชื่อหน่วย']}เดิม = 1 ${newUnit['ชื่อหน่วย']} ใช่ไหม?\nยอดสต็อกและจำนวนย้อนหลังจะไม่เปลี่ยน\n\nหากจำนวนไม่เท่ากัน ให้ยกเลิกและตั้งหน่วยซื้อพร้อมอัตราแปลงแทน`))return;
+            const isWeightOrMeasure=unit=>['น้ำหนัก','ปริมาตร','ความยาว'].includes(unit['ประเภทหน่วย']);
+            const prompt=isWeightOrMeasure(oldUnit)||isWeightOrMeasure(newUnit)
+              ? 'ยืนยันว่าหน่วยเดิมตั้งผิด? แก้ได้เฉพาะสินค้าที่ยังไม่มีประวัติ สต็อก หรือสูตรผูกอยู่'
+              : `ยืนยันว่า 1 ${oldUnit['ชื่อหน่วย']}เดิม = 1 ${newUnit['ชื่อหน่วย']} ใช่ไหม?\nยอดสต็อกและจำนวนย้อนหลังจะไม่เปลี่ยน`;
+            if(!confirm(`เปลี่ยนหน่วยฐาน: ${oldUnit['ชื่อหน่วย']} → ${newUnit['ชื่อหน่วย']}\n\n${prompt}`))return;
             baseUnitOneToOne=true;
           }
         }
