@@ -264,6 +264,10 @@
   select.onchange=()=>change(select.value);return node('label',{},[node('span',{text:label}),select]);
  }
  const normalized=value=>String(value||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('th');
+ function exactProducts(value){
+  const name=normalized(value);
+  return name?state.catalog.items.filter(x=>normalized(x.option)===name||normalized(x.name)===name):[];
+ }
  function productCategories(product){
   const categories=state.catalog.categories||[],byId=id=>categories.find(c=>c.id===id);
   const category=byId(product.category_id),sub=byId(product.subcategory_id)||(category?.parent_id?category:null);
@@ -337,7 +341,7 @@
   finally{unitSave.disabled=unitCancel.disabled=unitChoice.disabled=unitName.disabled=unitRate.disabled=false;unitSave.textContent='เพิ่มและเลือกหน่วย';}
  };
  function selectProduct(row,value,explicit=null){
-  const matches=state.catalog.items.filter(x=>normalized(x.option)===normalized(value)||normalized(x.name)===normalized(value));
+  const matches=exactProducts(value);
   if(!explicit&&matches.length>1)return notice('ชื่อรายการซ้ำ กรุณาเลือกชื่อพร้อมรหัสจากรายการ');
   const product=explicit||matches[0];if(!product)return;
   row.description=product.name;row.custom_expense=false;
@@ -359,9 +363,8 @@
    const choice=button('','entry-product-choice',()=>selectProduct(row,product.name,product));choice.setAttribute('role','option');
    choice.append(node('strong',{text:product.name}),node('small',{text:[product.code,product.stock_target_name?'เข้าสต็อก '+product.stock_target_name:product.expense_item_id?'ค่าใช้จ่าย':'สินค้า'].join(' · ')}));list.append(choice);
   });
-  if(!matches.length)list.append(node('small',{text:'ไม่พบสินค้าที่ตรงกัน'}));
+  if(!matches.length)list.hidden=true;
   if(matches.length>20)list.append(node('small',{text:'พิมพ์เพิ่มเพื่อค้นหารายการอื่น'}));
-  if(query)list.append(button('ใช้ “'+value+'” เป็นรายจ่ายทั่วไป','entry-custom-choice',()=>{row.custom_expense=true;row.item_id=null;row.expense_item_id=null;row.receiving_mode='immediate';notice('');changed();render();}));
  }
  function render(){
   const list=$('#entryLines');list.replaceChildren();const c=state.catalog;if(!c)return;
@@ -386,22 +389,31 @@
     body.append(field('รายการเงินลงทุน','input',row.description,{'data-field':'description',placeholder:'เช่น ค่าเดินสายไฟ'},v=>{row.description=v;row.item_id=null;row.expense_item_id=null;row.custom_expense=false;row.category_id='';row.subcategory_id='';changed();}));
    }else{
    const picker=node('div',{class:'entry-product-picker'});
-   const product=field('รายการสินค้า / ค่าใช้จ่าย','input',row.description,{autocomplete:'off','data-product':'true',placeholder:'พิมพ์ค้นหาหรือกดเลือกสินค้า','aria-autocomplete':'list'},value=>{
-    row.description=value;row.item_id=null;row.expense_item_id=null;row.custom_expense=false;row.category_id='';row.subcategory_id='';row.receiving_mode='immediate';changed();renderProductChoices(picker,row,value);
-    const main=body.querySelector('[data-field="category_id"]'),sub=body.querySelector('[data-field="subcategory_id"]');
-    if(main){main.value='';main.dataset.beforeAdd='';}if(sub){sub.replaceChildren(node('option',{value:'',text:'ไม่ระบุ'}));sub.insertAdjacentHTML('beforeend',window.BOY_EXPENSE_APP.addCategoryOption('sub'));sub.dataset.beforeAdd='';}
-    picker.querySelector('.entry-product-status').textContent='เลือกรายการจากรายการแนะนำ';
+   const textStatus=value=>!value.trim()?'':exactProducts(value).length?'เลือกสินค้าจากรายการแนะนำ':'รายจ่ายทั่วไป · ไม่เพิ่มสต็อก';
+   const product=field('รายการสินค้า / ค่าใช้จ่าย','input',row.description,{autocomplete:'off','data-product':'true',placeholder:'พิมพ์ชื่อหรือค้นหาสินค้า','aria-autocomplete':'list'},value=>{
+    const wasLinked=!!(row.item_id||row.expense_item_id), matches=exactProducts(value);
+    row.description=value;row.item_id=null;row.expense_item_id=null;row.custom_expense=!!value.trim()&&!matches.length;row.receiving_mode='immediate';
+    if(wasLinked){
+     row.category_id='';row.subcategory_id='';row.unit_id='';
+     const main=body.querySelector('[data-field="category_id"]'),sub=body.querySelector('[data-field="subcategory_id"]'),unit=body.querySelector('[data-field="unit_id"]');
+     if(main){main.value='';main.dataset.beforeAdd='';}if(sub){sub.replaceChildren(node('option',{value:'',text:'ไม่ระบุ'}));sub.insertAdjacentHTML('beforeend',window.BOY_EXPENSE_APP.addCategoryOption('sub'));sub.dataset.beforeAdd='';}
+     if(unit){unit.replaceChildren(node('option',{value:'',text:'เลือก'}),...c.units.map(u=>node('option',{value:u.id,text:u.name})));body.querySelector('[data-unit-hint]').hidden=true;}
+     const addUnit=body.querySelector('.purchase-unit-shortcut');if(addUnit)addUnit.hidden=true;
+    }
+    changed();renderProductChoices(picker,row,value);
+    picker.querySelector('.entry-product-status').textContent=textStatus(value);
     const receiving=body.querySelector('[data-field="receiving_mode"]');if(receiving){receiving.value='immediate';receiving.disabled=true;body.querySelector('[data-receiving-hint]').hidden=false;}
    });
    product.className='entry-item-field';const input=product.querySelector('input'),choices=node('div',{class:'entry-product-choices',role:'listbox',hidden:true});
    const control=node('div',{class:'entry-product-control'},[input,button('⌄','entry-product-open',()=>{if(choices.hidden)renderProductChoices(picker,row,input.value);else choices.hidden=true;})]);
    control.querySelector('button').setAttribute('aria-label','เลือกสินค้า');product.append(control);
-   choices.onpointerdown=e=>{picker.choosing=true;if(e.pointerType==='mouse')e.preventDefault();};
+   choices.onpointerdown=e=>{picker.choosing=!!e.target.closest('.entry-product-choice');if(picker.choosing&&e.pointerType==='mouse')e.preventDefault();};
    choices.onpointercancel=()=>{picker.choosing=false;};
    input.onfocus=()=>renderProductChoices(picker,row,input.value);
-   input.onchange=e=>{if(!picker.choosing&&!row.item_id&&!row.expense_item_id&&!row.custom_expense)selectProduct(row,e.target.value);};
+   input.onchange=e=>{if(!picker.choosing&&!row.item_id&&!row.expense_item_id&&exactProducts(e.target.value).length===1)selectProduct(row,e.target.value);};
+   picker.addEventListener('focusout',e=>{if(!picker.choosing&&!picker.contains(e.relatedTarget))choices.hidden=true;});
    input.onkeydown=e=>{if(e.key==='Escape')choices.hidden=true;};
-   const status=source?(source.stock_target_name?'เข้าสต็อก: '+source.stock_target_name:req.physical?'ผูกสินค้าแล้ว':'รายการค่าใช้จ่าย'):row.custom_expense?'รายจ่ายทั่วไป · ไม่เพิ่มสต็อก':row.description?'เลือกรายการจากรายการแนะนำ':'';
+   const status=source?(source.stock_target_name?'เข้าสต็อก: '+source.stock_target_name:req.physical?'ผูกสินค้าแล้ว':'รายการค่าใช้จ่าย'):row.custom_expense&&!row.item_id&&!row.expense_item_id?'รายจ่ายทั่วไป · ไม่เพิ่มสต็อก':textStatus(row.description);
    picker.append(product,choices,node('small',{class:'entry-product-status',text:status}));body.append(picker);
    }
    const grid=node('div',{class:'entry-fields'});
@@ -465,14 +477,15 @@
    if(!x.description.trim()||!(Number(x.line_total)>0))throw invalidLine(x,'กรอกชื่อรายการและยอดเงินให้ครบ: '+(x.description||'รายการที่ยังไม่ระบุชื่อ'),'line_total');
    const req=requirements(x),source=req.product;
    if(!x.is_investment&&x.receiving_mode==='delivery'&&!req.physical)throw invalidLine(x,'เลือกรายการสินค้าที่รับได้ก่อนตั้งรอจัดส่ง: '+x.description,'description');
-   if(!x.is_investment&&!source&&!x.custom_expense)throw invalidLine(x,'เลือกสินค้า หรือกดใช้เป็นรายจ่ายทั่วไป: '+x.description,'description');
+   if(!x.is_investment&&!source&&(x.item_id||x.expense_item_id||(!x.custom_expense&&exactProducts(x.description).length)))
+    throw invalidLine(x,'เลือกสินค้าจากรายการแนะนำ: '+x.description,'description');
    if(!x.is_investment&&!state.catalog.categories.some(c=>c.id===x.category_id&&!c.parent_id))throw invalidLine(x,'เลือกประเภทหลัก: '+x.description,'category_id');
    if(!x.is_investment&&x.subcategory_id&&!state.catalog.categories.some(c=>c.id===x.subcategory_id&&c.parent_id===x.category_id))throw invalidLine(x,'เลือกประเภทย่อยให้ตรงกับประเภทหลัก: '+x.description,'subcategory_id');
    if(!x.is_investment&&((source&&req.quantity)&&!(Number(x.quantity)>0)||(source&&req.unit)&&!x.unit_id))throw invalidLine(x,'กรอกจำนวนและหน่วยซื้อ: '+x.description,'quantity');
    if(req.physical&&!purchaseUnits(req).some(u=>u.id===x.unit_id))throw invalidLine(x,'เลือกหน่วยซื้อที่ตั้งค่าไว้: '+x.description,'unit_id');
    if(x.is_investment&&!Object.hasOwn(window.BOY_EXPENSE_APP.investmentCategories,x.investment_category))throw invalidLine(x,'เลือกหมวดลงทุน: '+x.description,'investment_category');
    const suppliers=state.catalog.suppliers.filter(s=>s.name.trim().toLocaleLowerCase('th')===(x.supplier_name||'').trim().toLocaleLowerCase('th'));
-   return {...x,expense_class:x.is_investment?'capital':'operating',item_id:x.is_investment?null:x.item_id,expense_item_id:x.is_investment?null:x.expense_item_id,
+   return {...x,custom_expense:!x.is_investment&&!source,expense_class:x.is_investment?'capital':'operating',item_id:x.is_investment?null:x.item_id,expense_item_id:x.is_investment?null:x.expense_item_id,
     category_id:x.is_investment?null:x.category_id,subcategory_id:x.is_investment?null:x.subcategory_id,receiving_mode:x.is_investment?'immediate':x.receiving_mode,supplier_id:suppliers.length===1?suppliers[0].id:null,quantity:x.is_investment?0:Number(x.quantity||0),line_total:Number(x.line_total),unit_id:x.is_investment?null:x.unit_id||null};
   });
  }

@@ -275,11 +275,22 @@ async function fill(page,index=0){
   const mapped=await page.evaluate(()=>BOY_FINANCE_ENTRY.payloadLines()[0]);
   assert.equal(mapped.expense_item_id,'mapped-exp');assert.equal(mapped.quantity,3);assert.equal(mapped.receiving_mode,'delivery');
   await page.locator('[data-product]').fill('ไม่พบสินค้าในฐาน');
-  await page.locator('#saveExpenses').click();assert.match(await page.locator('#entryNotice').textContent(),/เลือกสินค้า/);
+  await page.locator('#saveExpenses').click();assert.match(await page.locator('#entryNotice').textContent(),/เลือกประเภทหลัก/);
   assert.equal(await page.evaluate(()=>__calls.filter(x=>x.name==='record_finance_expenses').length),0);
-  await page.locator('[data-product]').focus();await page.locator('.entry-custom-choice').tap();
   await page.locator('[data-field="category_id"]').selectOption('cat');
-  assert.equal(await page.evaluate(()=>BOY_FINANCE_ENTRY.payloadLines()[0].custom_expense),true);
+  await page.locator('[data-product]').fill('แก้ชื่อรายจ่ายทั่วไป');
+  await page.locator('[data-field="line_total"]').fill('105');
+  assert.equal(await page.locator('[data-field="category_id"]').inputValue(),'cat');
+  assert.equal(await page.locator('.entry-product-choices').isHidden(),true);
+  assert.match(await page.locator('.entry-product-status').textContent(),/รายจ่ายทั่วไป · ไม่เพิ่มสต็อก/);
+  const generic=await page.evaluate(()=>BOY_FINANCE_ENTRY.payloadLines()[0]);
+  assert.equal(generic.custom_expense,true);assert.equal(generic.item_id,null);
+  assert.equal(generic.expense_item_id,null);assert.equal(generic.receiving_mode,'immediate');
+  assert.equal(generic.unit_id,null);
+  await page.locator('#saveExpenses').click();await page.locator('#entryReview').waitFor({state:'visible'});
+  await page.locator('#cancelEntryReview').click();
+  await page.locator('[data-product]').fill('ชื่อซ้ำ');
+  await page.locator('#saveExpenses').click();assert.match(await page.locator('#entryNotice').textContent(),/เลือกสินค้าจากรายการแนะนำ/);
   await page.locator('[data-product]').fill('ชื่อซ้ำ');await page.locator('.entry-product-choice').filter({hasText:'ITEM-DUP-B'}).tap();
   assert.equal(await page.evaluate(()=>BOY_FINANCE_ENTRY.state.lines[0].item_id),'duplicate-b');
   await page.locator('[data-product]').fill('แก้ว');await page.locator('.entry-product-choice').filter({hasText:'ITEM-CUP'}).tap();
@@ -290,7 +301,7 @@ async function fill(page,index=0){
   const orange=await page.evaluate(()=>BOY_FINANCE_ENTRY.payloadLines()[0]);assert.equal(orange.category_id,'cat');assert.equal(orange.subcategory_id,'sub');
   if(branch==='TAWANA')await page.screenshot({path:'/private/tmp/finance-orange-category-390.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await page.close();console.log(branch+': touch picker, quantity, pooled legacy flags, unlinked guard and duplicate names passed');
+  await page.close();console.log(branch+': typed expenses without an extra tap, touch picker, pooled stock and duplicate names passed');
  }
  ({page}=await setup(browser,'GRILL',390));await fill(page);
  await page.locator('[data-field="subcategory_id"]').selectOption('__add_category__');await page.locator('#expenseCategoryDialog [name="name"]').fill('เพิ่มจากฟอร์ม');
