@@ -292,6 +292,11 @@
  }
  function init(){
   const user=window.BOY_AUTH_CONTEXT?.user;client=window.BOY_AUTH_CLIENT;if(!client||!user)return;
+  // Ask the existing offline worker for its latest navigation rules. Do not
+  // reload the open form or clear any locally saved drafts.
+  if(navigator.onLine&&'serviceWorker' in navigator)navigator.serviceWorker.getRegistration().then(registration=>{
+   if(registration?.active?.scriptURL===new URL('burger-sw.js',location.href).href)return registration.update();
+  }).catch(()=>{});
   document.documentElement.dataset.householdReady='true';base='BOY_HOUSEHOLD_WORKSPACE_V1:'+user.id+':';
   const now=today(),currentYear=Number(now.slice(0,4));
   const month=new Intl.DateTimeFormat('th-TH',{month:'short',timeZone:'UTC'});

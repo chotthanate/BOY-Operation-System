@@ -37,6 +37,15 @@ test('expense navigation keeps its own offline fallback, not the burger page',as
  assert.equal(await (await empty.open('burger.html')).text(),'burger fallback');
 });
 
+test('household expense navigation revalidates and keeps its own offline fallback',async()=>{
+ const path='household-expenses.html?v=20261212-house-reimburse';
+ const s=shell({online:true,cached:'old form without reimbursement'});
+ assert.equal(await (await s.open(path)).text(),'new form');
+ assert.equal(s.calls[0].options.cache,'no-cache');
+ assert.equal((await shell({online:false}).open(path)).status,503);
+ assert.equal(await (await shell({online:false,cached:'household form'}).open(path)).text(),'household form');
+});
+
 test('regular navigation and asset fetches do not use expense-only cache mode',async()=>{
  const s=shell({online:true});
  await s.open('burger.html');await s.open('assets/js/finance-entry.js','cors');

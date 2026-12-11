@@ -249,6 +249,7 @@ async function fill(page,index=0){
   assert.equal(await page.locator('[data-product]').inputValue(),'');assert.equal(await page.evaluate(()=>__saved.length),2);
   await page.locator('[data-view="entry"]').click();assert.equal(await page.locator('[data-product]').inputValue(),'');
   await page.locator('#branchMenu').click();assert.equal(await page.locator('#expenseNavigation a[href^="expenses.html?branch="]').count(),5);
+  assert.equal(await page.locator('#expenseNavigation').getByRole('link',{name:'ค่าใช้จ่ายบ้าน'}).getAttribute('href'),'household-expenses.html?v=20261212-house-reimburse');
   assert.deepEqual(errors,[]);await page.close();console.log(branch+' '+width+': separate saves, posting date, delivery, history and layout passed');
  }
  {
