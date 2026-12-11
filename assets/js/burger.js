@@ -8,7 +8,7 @@
   const forceOnlineLogin = route.get("online") === "1";
   const requestedPage = route.get("page");
   const stockWorkPage = route.get("work") === "stock" && ["stock", "receipts"].includes(requestedPage) ? requestedPage : null;
-  const validNext = /^(index|expenses|stock|investments|reimbursements|grill-employee-tabs|tawana|bigc|bigc-v2|bigc-order|burger|dashboard|branch-dashboard|water-pos-admin|master-data)\.html(?:[?#].*)?$/;
+  const validNext = /^(index|expenses|stock|investments|reimbursements|personal-card|grill-employee-tabs|tawana|bigc|bigc-v2|bigc-order|burger|dashboard|branch-dashboard|water-pos-admin|master-data)\.html(?:[?#].*)?$/;
   const branchApp = { branchCode: "BURGER", slug: "burger", name: "ร้านเบอร์เกอร์", mark: "BG", sourceSystem: "boy_burger_web", accent: "#ef6c4d", accentSoft: "#fff0e9", ...(window.BOY_BRANCH_CONFIG || {}) };
   const configured = Boolean(config.url && config.publishableKey && window.supabase);
   const client = configured ? window.supabase.createClient(config.url, config.publishableKey, {
@@ -62,6 +62,12 @@
       back.setAttribute('aria-label', 'กลับสต็อกสาขา');
       back.textContent = '‹';
       $$('.page').forEach(section => section.classList.remove('active'));
+      if(stockWorkPage==='receipts'){
+        const select=$('#centralReceiptBranch');
+        select.replaceChildren(...window.BOY_BRANCHES.all.map(branch=>new Option(branch.name,branch.code,false,branch.code===branchApp.branchCode)));
+        select.onchange=()=>{const url=new URL(location.href);url.searchParams.set('branch',select.value);location.assign(url);};
+        $('#centralReceiptBranches').hidden=false;
+      }
     }
   }
 

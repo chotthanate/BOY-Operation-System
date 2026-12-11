@@ -106,6 +106,9 @@ async function fill(page,index=0){
  for(const branch of ['TAWANA','BURGER','GRILL','BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA'])for(const width of [390,1440]){
   const{page,errors}=await setup(browser,branch,width),today=await page.locator('#entryDate').inputValue();
   assert.equal(await page.locator('#incomeCard').isVisible(),['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch));
+  assert.equal(await page.locator('[data-field="receiving_mode"]').isVisible(),true);
+  assert.equal(await page.locator('[data-field="receiving_mode"]').isDisabled(),true);
+  assert.match(await page.locator('#expenseReceivingLink').getAttribute('href'),new RegExp('branch='+branch+'&page=receipts'));
   await page.locator('#entryDate').fill('2099-06-01');await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2099-06-01'&&!BOY_FINANCE_ENTRY.state.switching);await fill(page);
   await page.locator('.entry-line-done').click();assert.equal(await page.locator('.entry-line-body').isVisible(),false);await page.locator('.entry-line-toggle').click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,branch+' overflow '+width);

@@ -66,7 +66,8 @@
           <div><small>สินค้าที่บันทึกซื้อแล้ว</small><h1>รอรับสินค้า</h1></div>
           <div class="heading-actions"><span class="count-pill" id="pendingReceiptCount">0 รายการ</span><button class="icon-button" id="refreshReceiptsButton" type="button" aria-label="โหลดรายการรอรับใหม่">↻</button></div>
         </div>
-        <p class="page-intro">กดรับเมื่อของมาถึงจริง ระบบจะเพิ่มสต็อกและนำรายการนี้ออกจากทั้งเว็บไซต์และ POS</p>
+        <div id="centralReceiptBranches" class="heading-actions" hidden><label>สาขา <select id="centralReceiptBranch" aria-label="เลือกสาขารับสินค้า"></select></label></div>
+        <p class="page-intro">ยืนยันตามจำนวนที่ได้รับจริง สินค้าที่ติดตามสต็อกจะเพิ่มเข้าสต็อกของสาขา</p>
         <div class="pending-receipt-list" id="pendingReceiptList"><div class="empty-state">กำลังโหลดรายการรอรับ</div></div>
       </section>
 
@@ -255,6 +256,6 @@
   <script src="assets/js/boy-pin-auth.js?v=20261102-4"></script>
   <script src="assets/js/expense-app.js?v=20261122-entry1"></script>
   <script src="assets/js/boy-work-nav.js?v=20261127-work1"></script>
-  <script src="assets/js/burger.js?v=20261204-tabs1"></script>
+  <script src="assets/js/burger.js?v=20261212-receiving"></script>
 </body>
 </html>

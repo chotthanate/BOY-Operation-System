@@ -221,7 +221,7 @@
    row.unit_id=product.purchase_unit_id||state.catalog.item_units.find(x=>x.item_id===sourceId&&x.purchase!==false)?.unit_id||product.base_unit_id||'';
    const suppliers=(state.catalog.item_suppliers||[]).filter(x=>x.item_id===sourceId).map(x=>state.catalog.suppliers.find(s=>s.id===x.supplier_id)?.name).filter(Boolean);
    row.supplier_name=window.BOY_EXPENSE_APP.onlySupplier(suppliers)||'';
-   if(!requirements(row).physical&&!product.requires_quantity){row.quantity='';row.receiving_mode='immediate';}
+   if(!requirements(row).physical){row.receiving_mode='immediate';if(!product.requires_quantity)row.quantity='';}
   }
   notice('');changed();render();
  }
@@ -260,11 +260,11 @@
    }else{
    const picker=node('div',{class:'entry-product-picker'});
    const product=field('รายการสินค้า / ค่าใช้จ่าย','input',row.description,{autocomplete:'off','data-product':'true',placeholder:'พิมพ์ค้นหาหรือกดเลือกสินค้า','aria-autocomplete':'list'},value=>{
-    row.description=value;row.item_id=null;row.expense_item_id=null;row.custom_expense=false;row.category_id='';row.subcategory_id='';changed();renderProductChoices(picker,row,value);
+    row.description=value;row.item_id=null;row.expense_item_id=null;row.custom_expense=false;row.category_id='';row.subcategory_id='';row.receiving_mode='immediate';changed();renderProductChoices(picker,row,value);
     const main=body.querySelector('[data-field="category_id"]'),sub=body.querySelector('[data-field="subcategory_id"]');
     if(main){main.value='';main.dataset.beforeAdd='';}if(sub){sub.replaceChildren(node('option',{value:'',text:'ไม่ระบุ'}));sub.insertAdjacentHTML('beforeend',window.BOY_EXPENSE_APP.addCategoryOption('sub'));sub.dataset.beforeAdd='';}
     picker.querySelector('.entry-product-status').textContent='เลือกรายการจากรายการแนะนำ';
-    const receiving=body.querySelector('[data-field="receiving_mode"]');if(receiving)receiving.closest('label').hidden=true;
+    const receiving=body.querySelector('[data-field="receiving_mode"]');if(receiving){receiving.value='immediate';receiving.disabled=true;body.querySelector('[data-receiving-hint]').hidden=false;}
    });
    product.className='entry-item-field';const input=product.querySelector('input'),choices=node('div',{class:'entry-product-choices',role:'listbox',hidden:true});
    const control=node('div',{class:'entry-product-control'},[input,button('⌄','entry-product-open',()=>{if(choices.hidden)renderProductChoices(picker,row,input.value);else choices.hidden=true;})]);
@@ -294,7 +294,12 @@
     const options=source?.expense_item_id&&req.physical?c.units.filter(x=>x.id===source.purchase_unit_id):c.item_units.filter(x=>x.item_id===sourceId&&x.purchase!==false).map(x=>c.units.find(u=>u.id===x.unit_id)).filter(Boolean);
     grid.append(selectField('หน่วยซื้อ',row.unit_id,options.length?options:c.units,{'data-field':'unit_id'},v=>{row.unit_id=v;changed();}));
    }
-   if(req.physical)grid.append(selectField('การรับสินค้า',row.receiving_mode,[{id:'immediate',name:'รับสินค้าทันที'},{id:'delivery',name:'รอจัดส่ง'}],{'data-field':'receiving_mode'},v=>{row.receiving_mode=v;changed();}));
+   if(!row.is_investment){
+    const receiving=selectField('การรับสินค้า',req.physical?row.receiving_mode:'immediate',[{id:'immediate',name:'รับสินค้าทันที'},{id:'delivery',name:'รอจัดส่ง'}],{'data-field':'receiving_mode'},v=>{row.receiving_mode=v;changed();});
+    receiving.querySelector('select').disabled=!req.physical;
+    receiving.append(node('small',{'data-receiving-hint':'1',hidden:req.physical,text:'เลือกสินค้าจากรายการเพื่อใช้รอจัดส่ง'}));
+    grid.append(receiving);
+   }
    grid.append(selectField('ชำระด้วย',row.payment_method,[{id:'cash',name:'เงินสด'},{id:'transfer',name:'เงินโอน'},{id:'credit_card',name:'บัตรเครดิต'},{id:'reimbursement_pending',name:'รอเบิกค่าใช้จ่าย'}],{'data-field':'payment_method'},v=>{row.payment_method=v;changed();}));
    grid.append(field('ผู้ขาย / Supplier','input',row.supplier_name,{list:'entrySupplierOptions','data-field':'supplier_name'},v=>{row.supplier_name=v;changed();}));
    grid.append(field('หมายเหตุ','input',row.note,{'data-field':'note'},v=>{row.note=v;changed();}));
@@ -317,6 +322,7 @@
   return state.lines.filter(x=>hasExpenseEntries({lines:[x]})).map(x=>{
    if(!x.description.trim()||!(Number(x.line_total)>0))throw invalidLine(x,'กรอกชื่อรายการและยอดเงินให้ครบ: '+(x.description||'รายการที่ยังไม่ระบุชื่อ'),'line_total');
    const req=requirements(x),source=req.product;
+   if(!x.is_investment&&x.receiving_mode==='delivery'&&!req.physical)throw invalidLine(x,'เลือกรายการสินค้าที่รับได้ก่อนตั้งรอจัดส่ง: '+x.description,'description');
    if(!x.is_investment&&!source&&!x.custom_expense)throw invalidLine(x,'เลือกสินค้า หรือกดใช้เป็นรายจ่ายทั่วไป: '+x.description,'description');
    if(!x.is_investment&&!state.catalog.categories.some(c=>c.id===x.category_id&&!c.parent_id))throw invalidLine(x,'เลือกประเภทหลัก: '+x.description,'category_id');
    if(!x.is_investment&&x.subcategory_id&&!state.catalog.categories.some(c=>c.id===x.subcategory_id&&c.parent_id===x.category_id))throw invalidLine(x,'เลือกประเภทย่อยให้ตรงกับประเภทหลัก: '+x.description,'subcategory_id');
@@ -567,6 +573,8 @@
    const c=window.BOY_CENTRAL_CONFIG;state.client=window.BOY_AUTH_CLIENT||window.supabase.createClient(c.url,c.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,lockAcquireTimeout:5000,...(window.BOY_SESSION_STORAGE?{storage:window.BOY_SESSION_STORAGE.storage}:{})}});
    const session=await state.client.auth.getSession();state.session=session.data.session;if(!state.session)throw Error('เข้าสู่ระบบออนไลน์ก่อนบันทึก');
    $('#branchTitle').textContent=branch.name;document.title='รายจ่าย · '+branch.name+' | BOY Operations';$('#entryDate').value=$('#incomeDate').value=$('#historyDate').value=today();$('#historyMonth').value=today().slice(0,7);
+   $('#expenseReceivingLink').href='burger.html?'+new URLSearchParams({branch:branch.code,page:'receipts',work:'stock',online:'1'});
+   $('#expenseReceivingLink').onclick=event=>{if(!beforeNavigate())event.preventDefault();};
    window.BOY_WORK_NAV?.mount('#workNav',{active:'expenses',branch:branch.code,onNavigate:beforeNavigate});
    window.BOY_EXPENSE_APP.init(branch.code,{branchOnly:true,onNavigate:beforeNavigate});$('#branchMenu').onclick=()=>window.BOY_EXPENSE_APP.toggleMenu();
    const legacy=branch.code==='TAWANA'?'tawana.html':branch.code==='BIGC-CENTRAL-PATTAYA'?'bigc.html':'burger.html?branch='+branch.code;
