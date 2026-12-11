@@ -143,6 +143,19 @@ async function fill(page,index=0){
   assert.equal(await page.locator('#correctNote').isEnabled(),true);
   await page.locator('#cancelCorrection').click();
   await page.locator('[data-view="entry"]').click();assert.equal(await sel('line_total').inputValue(),'250');
+  // Same route as the reported screen: the saved list ABOVE the new draft.
+  await page.locator('#entryDate').fill('2099-06-20');
+  await page.locator('#postedExpenseLines summary').click();
+  const posted=page.locator('#postedExpenseLines .day-bill').first();
+  await posted.getByRole('button',{name:'แก้ไขรายการ'}).first().click();
+  const paymentSelect=page.locator('#expenseCorrection').getByRole('combobox',{name:/^ช่องทางชำระเงิน/});
+  assert.equal(await paymentSelect.inputValue(),'reimbursement_pending');
+  await paymentSelect.selectOption('cash');
+  await page.locator('#correctReason').fill('ตรวจใบเสร็จอีกครั้ง');
+  await page.locator('#correctWholeBill').check();
+  await page.locator('#saveCorrection').click();
+  await posted.locator('header').getByText(/เงินสด/).waitFor();
+  assert.equal(await page.locator('#postedExpenseLines details').getAttribute('open'),'');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.close();console.log('Three-way calculation, master supplier return and line correction passed');
  }

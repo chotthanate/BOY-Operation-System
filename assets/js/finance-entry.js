@@ -763,7 +763,7 @@
   article.append(ol);return article;
  }
  let postingRequest=0;
- async function loadPostingDay(force=false){
+ async function loadPostingDay(force=false,keepExpanded=false){
   const date=state.entryDay;if(!date)return;
   const request=++postingRequest,list=$('#postedExpenseLines'),summary=$('#postedExpenseSummary');
   list.replaceChildren();summary.textContent='กำลังโหลดรายการที่บันทึกแล้ว…';
@@ -778,8 +778,9 @@
    bills.flatMap(bill=>bill.lines||[]).slice(0,2).forEach(row=>preview.append(node('li',{},[node('span',{text:row.description}),node('b',{text:money(row.amount)})])));
    const more=node('details',{class:'posted-details'},[node('summary',{text:'ดูทั้งหมด '+count+' รายการ'})]);
    list.append(preview,more);
-   const context=result.can_correct_expenses?{date,reload:()=>loadPostingDay(true)}:null;
+   const context=result.can_correct_expenses?{date,reload:()=>loadPostingDay(true,true)}:null;
    more.addEventListener('toggle',()=>{if(more.open&&more.childElementCount===1)more.append(...bills.map(bill=>dayBill(bill,context)));preview.hidden=more.open;});
+   if(keepExpanded)more.open=true;
   }catch(e){
    if(request!==postingRequest||date!==state.entryDay)return;
    summary.textContent='โหลดรายการที่บันทึกแล้วไม่สำเร็จ';
@@ -899,6 +900,13 @@
  $('#useCloudDraft').onclick=async()=>{try{if(state.busy||state.switching||readPending())throw Error('ยืนยันรายการที่รอส่งก่อนเปิดร่างฐานกลาง');const date=state.entryDay,remote=await rpc('get_finance_entry_workspace',dateArgs(date));if(state.entryDay!==date||state.switching)return;backup(snapshot());acceptWorkspace(remote);notice('เปิดร่างฐานกลางแล้ว สำเนาร่างก่อนหน้ายังอยู่ด้านล่าง');}catch(e){showError(e);}};
  $('#refreshDraft').onclick=()=>refreshDraft(true);
  window.doSync=changed;window.addEventListener('pagehide',localSave);
+ // Update an existing offline worker without clearing drafts or interrupting
+ // the current form. This also works when the branch page was never reopened.
+ if(navigator.onLine&&'serviceWorker' in navigator){
+  navigator.serviceWorker.getRegistration().then(registration=>{
+   if(registration?.active?.scriptURL===new URL('burger-sw.js',location.href).href)return registration.update();
+  }).catch(()=>{});
+ }
  window.addEventListener('online',()=>{if(state.session&&state.draftLoaded){if(state.dirty&&!state.switching&&!readPending())saveDraft().catch(showError);void loadPostingDay(true);}});
  window.addEventListener('pageshow',resumeDraft);window.addEventListener('focus',resumeDraft);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeDraft();else clearTimeout(state.refreshTimer);});

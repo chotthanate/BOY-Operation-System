@@ -26,13 +26,28 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
-  event.respondWith(fetch(event.request).then((response) => {
-    const copy = response.clone();
-    caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+  const request = event.request;
+  const expenseNavigation = request.mode === "navigate"
+    && new URL(request.url).pathname === new URL("./expenses.html", self.registration.scope).pathname
+    && new URL(request.url).origin === self.location.origin;
+  // A deployment can change the expense dialog while an old HTML shell is
+  // still fresh in the browser HTTP cache. Validate HTML before opening it.
+  let persist = Promise.resolve();
+  const responsePromise = fetch(request, expenseNavigation ? {cache: "no-cache"} : undefined).then((response) => {
+    if (response.ok) {
+      const copy = response.clone();
+      persist = caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => {});
+    }
     return response;
-  }).catch(() => caches.match(event.request).then((cached) => {
+  }).catch(async () => {
+    const cached = await caches.match(request);
     if (cached) return cached;
-    if (event.request.mode === "navigate") return caches.match("./burger.html");
+    if (expenseNavigation) return new Response("ยังเปิดหน้ารายจ่ายไม่ได้ กรุณาเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่", {
+      status: 503, headers: {"Content-Type": "text/plain; charset=utf-8"}
+    });
+    if (request.mode === "navigate") return caches.match("./burger.html");
     return Response.error();
-  })));
+  });
+  event.respondWith(responsePromise);
+  event.waitUntil(responsePromise.then(() => persist).catch(() => {}));
 });
