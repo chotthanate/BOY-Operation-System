@@ -6,7 +6,8 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'master-data.html'), 'utf8');
 const settingsSource = html.slice(html.indexOf('    function itemPurchaseSettings('), html.indexOf('    function renderItemPurchaseSettings('));
-const saveSource = html.slice(html.indexOf('    function newMasterCode('), html.indexOf('    async function save(e)'));
+const saveSource = html.match(/^    function activeValue.*$/m)[0]+'\n'+
+  html.slice(html.indexOf('    function newMasterCode('), html.indexOf('    async function save(e)'));
 
 test('the item editor reads an alternate purchase unit and its conversion', () => {
   const context = {
@@ -24,7 +25,7 @@ test('the item editor reads an alternate purchase unit and its conversion', () =
   assert.equal(result.conversion, 10);
 });
 
-test('switching back to the base unit clears the old purchase choice', async () => {
+test('enabling purchase in the base unit preserves existing alternatives and rates', async () => {
   const saved = [];
   let calls = 0;
   const catalog = { rows: [
@@ -45,8 +46,8 @@ test('switching back to the base unit clears the old purchase choice', async () 
   vm.createContext(context);
   vm.runInContext(saveSource, context);
   await context.saveItemPurchaseSettings('ITEM-1', 'UNIT-PIECE', '', 1);
-  assert.equal(saved.length, 2);
+  assert.equal(saved.length, 1);
   assert.equal(calls, 1);
-  assert.equal(saved.find(row => row.values.unit_id === 'UNIT-PACK').values['ใช้หน่วยนี้ตอนซื้อ'], false);
+  assert.equal(saved.some(row => row.values.unit_id === 'UNIT-PACK'), false);
   assert.equal(saved.find(row => row.values.unit_id === 'UNIT-PIECE').values['ใช้หน่วยนี้ตอนซื้อ'], true);
 });

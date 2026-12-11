@@ -68,7 +68,7 @@
   if(!state.session||!state.catalog)return;
   const current=today();if(state.observedDay===current)return;
   // Do not consume the day change while an exact request or conflict is open.
-  if(state.busy||state.switching||state.conflict||readPending()||$('#entryReview').open)return;
+  if(state.busy||state.switching||state.conflict||readPending()||$('#entryReview').open||$('#purchaseUnitDialog').open)return;
   state.observedDay=current;
   if(hasExpenseEntries(snapshot()))return;
   void switchExpenseDay(current);
@@ -191,7 +191,7 @@
  }
  function refreshDraft(force=false){
   if(state.refreshing)return state.refreshing;
-  if(!state.session||!state.catalog||state.busy||state.switching||state.conflict||readPending()||document.hidden||$('#entryReview').open||$('#supplierDialog').open)return Promise.resolve();
+  if(!state.session||!state.catalog||state.busy||state.switching||state.conflict||readPending()||document.hidden||$('#entryReview').open||$('#supplierDialog').open||$('#purchaseUnitDialog').open)return Promise.resolve();
   if(!force&&Date.now()-(state.lastDraftCheck||0)<5000)return Promise.resolve();
   state.lastDraftCheck=Date.now();const revision=state.revision,date=state.entryDay;
   state.refreshing=(async()=>{
@@ -276,6 +276,66 @@
   if(row.is_investment)return {product,physical:false,quantity:false,unit:false};
   return {product,physical,quantity:!product||physical||product.requires_quantity,unit:!product||physical||product.requires_unit};
  }
+ const purchaseSource=product=>product?.purchased_item_id||(!product?.expense_item_id?product?.id:null);
+ const purchaseBase=product=>product?.purchase_base_unit_id||product?.base_unit_id;
+ function purchaseUnits(req){
+  if(!req.physical)return state.catalog.units;
+  const product=req.product;
+  const ids=new Set([product.purchase_unit_id,...state.catalog.item_units
+   .filter(x=>x.item_id===purchaseSource(product)&&x.purchase===true).map(x=>x.unit_id)]);
+  return state.catalog.units.filter(u=>ids.has(u.id));
+ }
+ let unitTarget;
+ const unitDialog=$('#purchaseUnitDialog'),unitForm=$('#purchaseUnitForm'),unitChoice=$('#purchaseUnitChoice');
+ const unitName=$('#purchaseUnitNewName'),unitRate=$('#purchaseUnitRate'),unitSave=$('#savePurchaseUnit');
+ const unitCancel=$('#cancelPurchaseUnit'),unitError=$('#purchaseUnitError');
+ function updateUnitRateLabel(){
+  const name=unitChoice.value==='new'?unitName.value.trim():unitChoice.selectedOptions[0]?.textContent;
+  $('#purchaseUnitRateLabel').textContent=name&&unitChoice.value?'1 '+name+' = กี่'+unitTarget.base.name:'1 หน่วยซื้อ = กี่'+unitTarget.base.name;
+ }
+ function openPurchaseUnit(row,req,trigger){
+  const base=state.catalog.units.find(u=>u.id===purchaseBase(req.product));
+  if(!base||state.busy||state.switching||state.conflict||readPending()||productFor(row)!==req.product)return;
+  try{localSave();}catch(e){showError(e);return;}
+  unitTarget={date:state.entryDay,id:row.id,itemId:purchaseSource(req.product),base,trigger};
+  unitForm.reset();unitError.hidden=true;$('#purchaseUnitItem').textContent=req.product.name;
+  const enabled=new Set(purchaseUnits(req).map(u=>u.id));
+  unitChoice.replaceChildren(node('option',{value:'',text:'เลือกหน่วย'}),
+   ...state.catalog.units.filter(u=>!enabled.has(u.id)).sort((a,b)=>a.name.localeCompare(b.name,'th')).map(u=>node('option',{value:u.id,text:u.name})),
+   node('option',{value:'new',text:'＋ สร้างหน่วยใหม่'}));
+  unitChoice.onchange();unitDialog.showModal();
+ }
+ unitChoice.onchange=()=>{
+  const creating=unitChoice.value==='new';$('#purchaseUnitNewField').hidden=!creating;unitName.required=creating;
+  const existing=state.catalog.item_units.find(u=>u.item_id===unitTarget.itemId&&u.unit_id===unitChoice.value);
+  unitRate.value=unitChoice.value===unitTarget.base.id?'1':existing?.conversion??'';
+  unitRate.readOnly=!!unitRate.value;unitError.hidden=true;updateUnitRateLabel();
+ };
+ unitName.oninput=updateUnitRateLabel;
+ unitCancel.onclick=()=>unitDialog.close();
+ unitDialog.addEventListener('cancel',e=>{if(unitSave.disabled)e.preventDefault();});
+ unitDialog.addEventListener('close',()=>{if(!unitDialog.open){unitTarget?.trigger.focus({preventScroll:true});unitTarget=null;}});
+ unitForm.onsubmit=async e=>{
+  e.preventDefault();if(!unitTarget||unitSave.disabled)return;
+  const target=unitTarget,creating=unitChoice.value==='new';
+  unitSave.disabled=unitCancel.disabled=unitChoice.disabled=unitName.disabled=unitRate.disabled=true;
+  unitSave.textContent='กำลังเพิ่ม…';unitError.hidden=true;
+  try{
+   const added=await rpc('add_expense_purchase_unit',{payload:{branch_code:branch.code,item_id:target.itemId,base_unit_id:target.base.id,
+    unit_id:creating?null:unitChoice.value,unit_name:creating?unitName.value.trim():null,conversion:unitRate.value}});
+   const c=state.catalog;
+   if(!c.units.some(u=>u.id===added.id))c.units.push({id:added.id,name:added.name});
+   c.item_units=c.item_units.filter(u=>u.item_id!==added.item_id||u.unit_id!==added.id);
+   c.item_units.push({item_id:added.item_id,unit_id:added.id,purchase:true,conversion:added.conversion});
+   const cached=read(key('catalog'));
+   if(cached?.data.version===c.version)write(key('catalog'),{...cached,data:{...cached.data,units:c.units,item_units:c.item_units}},true);
+   const row=state.entryDay===target.date&&state.lines.find(l=>l.id===target.id&&purchaseSource(productFor(l))===target.itemId&&!l.is_investment);
+   if(row){row.unit_id=added.id;changed();}
+   unitDialog.close();render();
+   if(row)$('#entryLines').querySelector(`[data-line-id="${CSS.escape(row.id)}"] [data-field="unit_id"]`)?.focus({preventScroll:true});
+  }catch(error){unitError.textContent=error.message||'เพิ่มหน่วยซื้อไม่สำเร็จ กรุณาลองใหม่';unitError.hidden=false;}
+  finally{unitSave.disabled=unitCancel.disabled=unitChoice.disabled=unitName.disabled=unitRate.disabled=false;unitSave.textContent='เพิ่มและเลือกหน่วย';}
+ };
  function selectProduct(row,value,explicit=null){
   const matches=state.catalog.items.filter(x=>normalized(x.option)===normalized(value)||normalized(x.name)===normalized(value));
   if(!explicit&&matches.length>1)return notice('ชื่อรายการซ้ำ กรุณาเลือกชื่อพร้อมรหัสจากรายการ');
@@ -355,9 +415,25 @@
    if(req.quantity)grid.append(amountControls(row));
    else grid.append(field('ยอดรวม','input',row.line_total,{type:'number',min:'0',step:'0.01',inputmode:'decimal','data-field':'line_total'},v=>{row.line_total=v;changed();}));
    if(req.unit){
-    const sourceId=source?.purchased_item_id||row.item_id;
-    const options=source?.expense_item_id&&req.physical?c.units.filter(x=>x.id===source.purchase_unit_id):c.item_units.filter(x=>x.item_id===sourceId&&x.purchase!==false).map(x=>c.units.find(u=>u.id===x.unit_id)).filter(Boolean);
-    grid.append(selectField('หน่วยซื้อ',row.unit_id,options.length?options:c.units,{'data-field':'unit_id'},v=>{row.unit_id=v;changed();}));
+    const options=purchaseUnits(req), base=c.units.find(u=>u.id===purchaseBase(source));
+    // Keep a prior draft's selection visible until the operator can replace it.
+    const unavailable=row.unit_id&&!options.some(u=>u.id===row.unit_id);
+    const saved=unavailable?{id:row.unit_id,name:(c.units.find(u=>u.id===row.unit_id)?.name||'หน่วยเดิม')+' (กรุณาเลือกใหม่)'}:null;
+    const hint=node('small',{'data-unit-hint':'true'});
+    const showRate=v=>{
+     const rate=c.item_units.find(u=>u.item_id===purchaseSource(source)&&u.unit_id===v)?.conversion;
+     const name=options.find(u=>u.id===v)?.name;
+     hint.textContent=req.physical&&name&&base&&rate&&v!==base.id&&!(source.expense_item_id&&v===source.purchase_unit_id)?
+      '1 '+name+' = '+Number(rate).toLocaleString('th-TH',{maximumFractionDigits:6})+' '+base.name:'';
+     hint.hidden=!hint.textContent;
+    };
+    const select=selectField('หน่วยซื้อ',row.unit_id,saved?[...options,saved]:options,{'data-field':'unit_id'},v=>{row.unit_id=v;showRate(v);changed();},options.length?'เลือก':'ยังไม่ได้ตั้งหน่วยซื้อ');
+    showRate(row.unit_id);
+    const group=node('div',{class:'purchase-unit-field'},[select,hint]);
+    if(req.physical&&purchaseSource(source)&&base&&window.BOY_AUTH_CONTEXT?.profile?.company_role==='admin'){
+     const add=button('＋ เพิ่มหน่วยซื้อ','purchase-unit-shortcut',()=>openPurchaseUnit(row,req,add));group.append(add);
+    }
+    grid.append(group);
    }
    if(!row.is_investment){
     const receiving=selectField('การรับสินค้า',req.physical?row.receiving_mode:'immediate',[{id:'immediate',name:'รับสินค้าทันที'},{id:'delivery',name:'รอจัดส่ง'}],{'data-field':'receiving_mode'},v=>{row.receiving_mode=v;changed();});
@@ -393,6 +469,7 @@
    if(!x.is_investment&&!state.catalog.categories.some(c=>c.id===x.category_id&&!c.parent_id))throw invalidLine(x,'เลือกประเภทหลัก: '+x.description,'category_id');
    if(!x.is_investment&&x.subcategory_id&&!state.catalog.categories.some(c=>c.id===x.subcategory_id&&c.parent_id===x.category_id))throw invalidLine(x,'เลือกประเภทย่อยให้ตรงกับประเภทหลัก: '+x.description,'subcategory_id');
    if(!x.is_investment&&((source&&req.quantity)&&!(Number(x.quantity)>0)||(source&&req.unit)&&!x.unit_id))throw invalidLine(x,'กรอกจำนวนและหน่วยซื้อ: '+x.description,'quantity');
+   if(req.physical&&!purchaseUnits(req).some(u=>u.id===x.unit_id))throw invalidLine(x,'เลือกหน่วยซื้อที่ตั้งค่าไว้: '+x.description,'unit_id');
    if(x.is_investment&&!Object.hasOwn(window.BOY_EXPENSE_APP.investmentCategories,x.investment_category))throw invalidLine(x,'เลือกหมวดลงทุน: '+x.description,'investment_category');
    const suppliers=state.catalog.suppliers.filter(s=>s.name.trim().toLocaleLowerCase('th')===(x.supplier_name||'').trim().toLocaleLowerCase('th'));
    return {...x,expense_class:x.is_investment?'capital':'operating',item_id:x.is_investment?null:x.item_id,expense_item_id:x.is_investment?null:x.expense_item_id,

@@ -360,8 +360,14 @@
         changes.push(values);
       };
       for(const link of links){
-        const unitId=String(link.unit_id),shouldBeBase=unitId===baseUnitId,shouldPurchase=unitId===desiredPurchaseId;
-        if([true,'TRUE','true',1,'1'].includes(link['เป็นหน่วยฐาน'])!==shouldBeBase||[true,'TRUE','true',1,'1'].includes(link['ใช้หน่วยนี้ตอนซื้อ'])!==shouldPurchase||((shouldBeBase||shouldPurchase)&&!active(link))||(shouldPurchase&&Number(link['อัตราแปลงเป็นหน่วยฐาน'])!==(shouldBeBase?1:conversion)))await saveLink(unitId,shouldBeBase,shouldPurchase,shouldBeBase?1:shouldPurchase?conversion:Number(link['อัตราแปลงเป็นหน่วยฐาน']||1));
+        const unitId=String(link.unit_id),shouldBeBase=unitId===baseUnitId,selected=unitId===desiredPurchaseId;
+        const wasPurchase=activeValue(link['ใช้หน่วยนี้ตอนซื้อ']??false),shouldPurchase=selected||wasPurchase;
+        const rate=shouldBeBase?1:selected?conversion:Number(link['อัตราแปลงเป็นหน่วยฐาน']||1);
+        if(activeValue(link['เป็นหน่วยฐาน']??false)!==shouldBeBase||wasPurchase!==shouldPurchase||
+          ((shouldBeBase||selected)&&!active(link))||((shouldBeBase||selected)&&Number(link['อัตราแปลงเป็นหน่วยฐาน'])!==rate)){
+          saveLink(unitId,shouldBeBase,shouldPurchase,rate);
+          if(!shouldBeBase&&!selected&&!active(link))changes.at(-1)['เปิดใช้งาน']=link['เปิดใช้งาน'];
+        }
       }
       if(!byUnit.has(baseUnitId))await saveLink(baseUnitId,true,desiredPurchaseId===baseUnitId,1);
       if(desiredPurchaseId!==baseUnitId&&!byUnit.has(desiredPurchaseId))await saveLink(desiredPurchaseId,false,true,conversion);

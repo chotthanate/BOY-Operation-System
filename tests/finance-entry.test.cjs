@@ -25,7 +25,9 @@ test('all expense branch links share the canonical page and keep existing branch
 });
 function purchaseHelpers(items,categories=[]){
  const source=read('assets/js/finance-entry.js'),context={state:{catalog:{items,categories,item_units:[],item_suppliers:[],suppliers:[]}},notice:()=>{},changed:()=>{},render:()=>{},window:{BOY_EXPENSE_APP:{onlySupplier:()=>''}}};
- vm.runInNewContext(source.slice(source.indexOf(' const normalized='),source.indexOf(' function render(){'))+';globalThis.helpers={requirements,selectProduct,normalized,productCategories};',context);
+ vm.runInNewContext(source.slice(source.indexOf(' const normalized='),source.indexOf(' let unitTarget;'))+
+  source.slice(source.indexOf(' function selectProduct('),source.indexOf(' function renderProductChoices('))+
+  ';globalThis.helpers={requirements,selectProduct,normalized,productCategories};',context);
  return context.helpers;
 }
 test('quantity is available before selection and required for products despite old false flags',()=>{

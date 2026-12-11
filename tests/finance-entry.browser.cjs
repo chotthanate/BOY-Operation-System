@@ -8,7 +8,7 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
  purchase.items.push({id:'orange',code:'ITEM-ORANGE',name:'ส้ม',category_id:'pack-cat',subcategory_id:'sub',main:'บรรจุภัณฑ์',sub:'ชื่อเก่า',is_physical:true,base_unit_id:'kg'},
   {id:'cup',code:'ITEM-CUP',name:'แก้ว',category_id:'pack-cat',subcategory_id:'pack-sub',is_physical:true,base_unit_id:'kg'});
  purchase.item_units.push({item_id:'orange',unit_id:'kg',purchase:true,conversion:1},{item_id:'cup',unit_id:'kg',purchase:true,conversion:1});
- purchase.items.push({id:'mapped-exp',expense_item_id:'mapped-exp',code:'EXP-MAPPED',name:'ขนมปังยี่ห้อทดสอบ',category_id:'cat',subcategory_id:'sub',is_physical:true,requires_quantity:false,requires_unit:false,purchased_item_id:'brand',stock_target_item_id:'pool',stock_target_name:'ขนมปังรวม',purchase_unit_id:'pack'});
+ purchase.items.push({id:'mapped-exp',expense_item_id:'mapped-exp',code:'EXP-MAPPED',name:'ขนมปังยี่ห้อทดสอบ',category_id:'cat',subcategory_id:'sub',is_physical:true,requires_quantity:false,requires_unit:false,purchased_item_id:'brand',purchase_base_unit_id:'kg',stock_target_item_id:'pool',stock_target_name:'ขนมปังรวม',purchase_unit_id:'pack'});
  purchase.items.push({id:'duplicate-a',code:'ITEM-DUP-A',name:'ชื่อซ้ำ',category_id:'cat',is_physical:true,base_unit_id:'kg'},{id:'duplicate-b',code:'ITEM-DUP-B',name:'ชื่อซ้ำ',category_id:'cat',is_physical:true,base_unit_id:'kg'});
  purchase.units.push({id:'pack',name:'แพ็ค'});purchase.item_units.push({item_id:'brand',unit_id:'pack',purchase:true,conversion:6});
  const page=await browser.newPage({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390}),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -22,6 +22,13 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
    window.__calls.push({name,args});const p=args.payload;
    if(window.__sharedRpc&&['get_finance_entry_workspace','get_finance_entry_sync_version','save_finance_entry_day_draft'].includes(name))return window.__sharedRpc(name,args);
    if(name==='get_daily_catalog')return{data:args.known_version===cat.version?{version:cat.version,not_modified:true}:{...cat,suppliers:[...cat.suppliers,...(window.__newSupplier?[{id:'new-supplier',name:'ผู้ขายทดสอบใหม่'}]:[])]}};
+   if(name==='add_expense_purchase_unit'){
+    if(window.__failUnit){window.__failUnit=false;return{error:{code:'P0001',message:'เพิ่มหน่วยทดสอบไม่สำเร็จ'}};}
+    const unit=p.unit_id?cat.units.find(u=>u.id===p.unit_id):{id:'new-unit',name:p.unit_name};
+    if(!cat.units.some(u=>u.id===unit.id))cat.units.push(unit);
+    cat.item_units.push({item_id:p.item_id,unit_id:unit.id,conversion:Number(p.conversion),purchase:true});
+    return{data:{...unit,item_id:p.item_id,conversion:Number(p.conversion),purchase:true}};
+   }
    if(name==='correct_expense_line'){const bill=Object.values(__publicBills).flat().find(b=>b.lines.some(l=>l.id===p.line_id));const line=bill.lines.find(l=>l.id===p.line_id);bill.total_amount+=Number(p.amount)-line.amount;line.amount=Number(p.amount);line.description=p.description;return{data:{status:'success'}};}
    if(name==='create_expense_category'){const created={id:'created-sub',name:p.name,parent_id:p.parent_id,category_type:'item'};cat.categories.push(created);return{data:{...created,categories:cat.categories}};}
    if(name==='get_finance_entry_workspace'){
@@ -66,6 +73,36 @@ async function fill(page,index=0){
  assert.equal(await row.locator('[data-field="supplier_name"]').inputValue(),'ผู้ขายเดียว');assert.equal(await row.locator('[data-field="subcategory_id"]').inputValue(),'sub');
 }
 (async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE});try{
+ {
+  const {page,errors}=await setup(browser,'TAWANA',390);
+  const sel=k=>page.locator('[data-field="'+k+'"]').first(), choice=page.locator('#purchaseUnitChoice');
+  await fill(page);await sel('quantity').fill('5');await sel('line_total').fill('300');
+  assert.equal(await sel('unit_id').locator('option[value=pack]').count(),0);
+  await page.locator('.purchase-unit-shortcut').click();await choice.selectOption('pack');
+  assert.equal(await page.locator('#purchaseUnitRate').inputValue(),'');
+  await page.locator('#purchaseUnitRate').fill('0.25');await page.evaluate(()=>{__failUnit=true;});
+  await page.locator('#savePurchaseUnit').click();await page.locator('#purchaseUnitError').getByText('เพิ่มหน่วยทดสอบไม่สำเร็จ').waitFor();
+  assert.equal(await sel('unit_id').inputValue(),'kg');
+  await page.locator('#savePurchaseUnit').click();await page.waitForFunction(()=>document.querySelector('[data-field=unit_id]').value==='pack');
+  assert.equal(await sel('quantity').inputValue(),'5');assert.equal(await sel('line_total').inputValue(),'300');
+  assert.match(await page.locator('[data-unit-hint]').textContent(),/0\.25/);
+  await page.locator('#addEntryLine').click();const other=page.locator('.expense-card').last();
+  await other.locator('[data-product]').fill('ขนมปังยี่ห้อทดสอบ');await other.locator('[data-product]').press('Tab');
+  assert.equal(await other.locator('[data-field=unit_id]').inputValue(),'pack');
+  await other.locator('.purchase-unit-shortcut').click();await choice.selectOption('new');
+  await page.locator('#purchaseUnitNewName').fill('ลัง');await page.locator('#purchaseUnitRate').fill('7');
+  await page.locator('#savePurchaseUnit').click();await page.waitForFunction(()=>[...document.querySelectorAll('[data-field=unit_id]')].some(s=>s.value==='new-unit'));
+  assert.equal(await sel('unit_id').locator('option[value=new-unit]').count(),0);
+  const payloads=await page.evaluate(()=>__calls.filter(x=>x.name==='add_expense_purchase_unit').map(x=>x.args.payload));
+  assert.deepEqual(payloads.at(-1),{branch_code:'TAWANA',item_id:'brand',base_unit_id:'kg',unit_id:null,unit_name:'ลัง',conversion:'7'});
+  await other.locator('[data-field=quantity]').fill('5');await other.locator('[data-field=line_total]').fill('300');
+  await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();
+  await page.waitForFunction(()=>__saved.length===1);
+  const lines=await page.evaluate(()=>__saved[0].lines);
+  assert.equal(lines[0].unit_id,'pack');assert.equal(lines[1].unit_id,'new-unit');assert.equal(lines[1].expense_item_id,'mapped-exp');
+  assert.deepEqual(errors,[]);
+  await page.close();console.log('Inline purchase-unit linking, new unit, error recovery and original draft values passed');
+ }
  {
   const {page}=await setup(browser,'GRILL',390),sel=k=>page.locator('[data-field="'+k+'"]');
   await sel('quantity').fill('3');await sel('line_total').fill('300');assert.equal(await sel('purchase_price').inputValue(),'100');
@@ -125,8 +162,8 @@ async function fill(page,index=0){
  }
  for(const branch of ['TAWANA','BURGER','GRILL','BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA'])for(const width of [390,1440]){
   const{page,errors}=await setup(browser,branch,width),today=await page.locator('#entryDate').inputValue();
-  assert.equal(await page.locator('#incomeCard').isVisible(),['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch));
-  assert.equal(await page.locator('[data-field="receiving_mode"]').isVisible(),true);
+  await page.locator('#incomeCard').waitFor({state:['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch)?'visible':'hidden'});
+  await page.locator('[data-field="receiving_mode"]').waitFor({state:'visible'});
   assert.equal(await page.locator('[data-field="receiving_mode"]').isDisabled(),true);
   assert.match(await page.locator('#expenseReceivingLink').getAttribute('href'),new RegExp('branch='+branch+'&page=receipts'));
   await page.locator('#entryDate').fill('2099-06-01');await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2099-06-01'&&!BOY_FINANCE_ENTRY.state.switching);await fill(page);

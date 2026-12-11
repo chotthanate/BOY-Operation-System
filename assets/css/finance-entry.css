@@ -53,6 +53,13 @@ html[data-finance-ready="true"] .entry-shell{visibility:visible}
 .entry-amounts input{padding:8px}
 .entry-amount-hint{grid-column:1/-1;color:var(--muted)}
 .supplier-shortcut{align-self:end;justify-self:start}
+.purchase-unit-field{min-width:0;display:grid;gap:3px;align-content:start}
+.purchase-unit-field small{color:var(--muted);overflow-wrap:anywhere}
+.purchase-unit-shortcut{justify-self:start;min-height:44px;padding:4px 2px;border:0;background:none;color:var(--green);font-size:13px;font-weight:700;text-align:left}
+#purchaseUnitDialog{width:min(460px,calc(100% - 24px));max-height:90dvh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:16px;color:var(--ink)}
+#purchaseUnitDialog::backdrop{background:#173b3177}
+#purchaseUnitItem{margin:4px 0 14px;color:var(--muted);overflow-wrap:anywhere}
+#purchaseUnitError{margin:12px 0 0}
 #supplierDialog{width:min(780px,calc(100% - 20px));height:min(760px,92dvh);padding:12px;border:1px solid var(--line);border-radius:14px}
 #supplierDialog::backdrop,#expenseCorrection::backdrop{background:#173b3177}
 #supplierDialog header{display:flex;justify-content:space-between;align-items:center;gap:8px}
