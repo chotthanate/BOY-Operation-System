@@ -23,7 +23,7 @@ const branch = (code, name, sales, sales_status, more = {}) => ({
   can_enter_expenses: true, ...more,
 });
 const data = {
-  date: day, generated_at: `${day}T10:30:00+07:00`, total_expenses: 112.25,
+  date: day, generated_at: `${day}T10:30:00+07:00`, total_expenses: 112.25, household_reimbursements: 2,
   branches: [
     branch('TAWANA', 'ทาวน่า', 1250.25, 'recorded', { draft_count: 2, draft_date: '2026-11-23', reimbursements: 3 }),
     branch('BURGER', 'ร้านเบอร์เกอร์', null, 'awaiting_shift', { receipts: 2 }),
@@ -139,6 +139,8 @@ async function assertNoOverflow(page) {
       const tasks = await text(page, 'tasks');
       assert.match(tasks, /ร่าง|รอส่ง/);
       assert.match(tasks, /รอเบิก/);
+      assert.match(tasks, /ค่าใช้จ่ายบ้าน/);
+      assert.match(tasks, /5 บิล/);
       assert.match(tasks, /รอรับ/);
       assert.match(await text(page, 'recent'), /ทาวน่า/);
       assert.match(await text(page, 'recent'), /ร้านเบอร์เกอร์/);

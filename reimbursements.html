@@ -23,10 +23,6 @@
 .settlement-actions{display:flex;justify-content:flex-end;gap:8px}.settlement-actions .select-all{min-height:46px}
 #settlementNotice{color:var(--muted);font-size:13px}#settlementError,#settlementStatus{font-size:14px}
 #settlementStatus{margin:8px 0}#settlementStatus:not(.error){color:var(--green)}
-.household-claim{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px 12px;padding:11px 14px}
-.household-claim+.household-claim{border-top:1px solid var(--line)}
-.household-claim strong{white-space:nowrap}.household-claim button{grid-column:1/-1;justify-self:start;min-height:44px}
-.household-claim .line-date{display:block}.household-link{display:block;padding:9px 14px;color:var(--green);font-size:13px}
 #cardOffsetPanel{padding:6px 0;margin:0 0 10px;border:0;background:none;font-size:13px;color:var(--muted)}
 #cardOffsetPanel summary{cursor:pointer;padding:7px 0;color:var(--muted)}
 #cardOffsetPanel p{margin:4px 0}#cardOffsetRows input{accent-color:var(--green)}
@@ -48,6 +44,7 @@
 <script>
 let rows=[],householdRows=[],householdTotal=0,householdError='',central,summary={},cardRows=[],cardKey='',cardEnabled=false,cardBusy=false,review=null,cardReady=false,cardFailed=false;
 const cardChoices=new Map();
+const householdBranch='household-expenses',householdName='ค่าใช้จ่ายบ้าน';
 document.addEventListener('DOMContentLoaded',()=>{setupCardOffset();load();});
 window.addEventListener('boy-auth-ready',()=>{if(document.querySelector('#cardOffsetPanel')&&cardKey)void loadCardChoices();});
 function setupCardOffset(){
@@ -65,12 +62,15 @@ function setupCardOffset(){
 }
 async function api(action,payload={}){const config=window.BOY_CENTRAL_CONFIG;central||=window.BOY_AUTH_CLIENT||window.supabase.createClient(config.url,config.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,...(window.BOY_SESSION_STORAGE?{storage:window.BOY_SESSION_STORAGE.storage}:{})}});const {data:{session}}=await central.auth.getSession();if(!session)throw new Error('กรุณาเข้าสู่ระบบออนไลน์ก่อนดูรายการรอเบิก');
  cardKey='BOY_CARD_SETTLEMENT_V1:'+session.user.id;
- const names={reimbursements:'get_reimbursements',reimbursementsSettle:'settle_reimbursements',cards:'list_personal_card_charges',cardSettle:'settle_reimbursements_with_card',history:'get_reimbursement_history',household:'get_household_reimbursements',householdSettle:'settle_household_reimbursement'};
- const {data,error}=await central.schema('boy_central').rpc(names[action],action==='reimbursementsSettle'?{payload:{payment_ids:payload.ids}}:['cardSettle','householdSettle'].includes(action)?{payload}:{});if(error)throw error;return data}
+ const names={reimbursements:'get_reimbursements',reimbursementsSettle:'settle_reimbursements',cards:'list_personal_card_charges',cardSettle:'settle_reimbursements_with_card',history:'get_reimbursement_history',household:'get_household_reimbursements',combinedSettle:'settle_combined_reimbursements'};
+ const {data,error}=await central.schema('boy_central').rpc(names[action],action==='reimbursementsSettle'?{payload:{payment_ids:payload.ids}}:['cardSettle','combinedSettle'].includes(action)?{payload}:{});if(error)throw error;return data}
 async function bounded(request){let timer;try{return await Promise.race([request,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('โหลดข้อมูลนานเกินไป กรุณากดโหลดใหม่')),12000);})]);}finally{clearTimeout(timer);}}
 async function loadHousehold(){
  householdRows=[];householdTotal=0;householdError='';
- try{const data=await bounded(api('household'));householdRows=data.entries||[];householdTotal=cents(data.total);}
+ try{const data=await bounded(api('household'));
+  householdRows=(data.entries||[]).map(r=>({id:'home:'+r.id,household_id:r.id,revision:r.revision,
+   branch_id:householdBranch,branch_name:householdName,total_amount:r.amount,transaction_date:r.expense_date,can_settle:true,
+   lines:[{description:r.description,amount:r.amount}]}));householdTotal=cents(data.total);}
  catch(e){if(e.code!=='42501'||['admin','manager'].includes(window.BOY_AUTH_CONTEXT?.profile?.company_role))householdError='โหลดรายการรอเบิกของบ้านไม่สำเร็จ';}
 }
 async function load(){document.getElementById('reloadBtn').disabled=true;list.innerHTML='<div class="empty">กำลังโหลดรายการจากฐานกลาง…</div>';updateButton();try{const [d]=await Promise.all([bounded(api('reimbursements')),loadHousehold()]);summary=d;rows=d.rows||[];render();
@@ -114,25 +114,29 @@ function render(){
  total.textContent=money((cents(summary.total)+householdTotal)/100);
  count.textContent=(lineCount+householdRows.length)+' รายการ · '+(bills+householdRows.length)+' บิล';
  const groups=new Map();
- for(const row of rows){
+ for(const row of [...rows,...householdRows]){
   const key=row.branch_id||row.branch_code||row.branch_name;
   if(!groups.has(key))groups.set(key,{name:row.branch_name,bills:[],total:0});
   const group=groups.get(key);group.bills.push(row);group.total+=cents(row.total_amount);
  }
- const shops=[...groups.values()].sort((a,b)=>a.name.localeCompare(b.name,'th')).map(group=>
-  `<section class="branch-group" aria-label="${esc(group.name)}"><header class="branch-title"><h2>${esc(group.name)}</h2><span class="branch-total">฿${money(group.total/100)}</span></header>${group.bills.sort((a,b)=>String(b.transaction_date).localeCompare(String(a.transaction_date))).map(renderBill).join('')}</section>`
+ const grouped=[...groups.entries()].sort(([,a],[,b])=>a.name.localeCompare(b.name,'th')).map(([key,group])=>
+  `<section class="branch-group"${key===householdBranch?' id="household-claims"':''} aria-label="${esc(group.name)}"><header class="branch-title"><h2>${esc(group.name)}</h2><span class="branch-total">฿${money(group.total/100)}</span></header>${group.bills.sort((a,b)=>String(b.transaction_date).localeCompare(String(a.transaction_date))).map(renderBill).join('')}</section>`
  ).join('');
- const house=householdRows.length?`<section class="branch-group" aria-label="ค่าใช้จ่ายบ้าน"><header class="branch-title"><h2>ค่าใช้จ่ายบ้าน</h2><span class="branch-total">฿${money(householdTotal/100)}</span></header>
-  ${householdRows.map(row=>`<article class="household-claim"><div class="line-copy">${esc(row.description)}<time class="line-date" datetime="${esc(row.expense_date)}">${esc(dateText(row.expense_date))}</time></div><strong>฿${money(row.amount)}</strong><button class="select-all" type="button" data-household-settle="${esc(row.id)}">เคลียร์รายการบ้าน</button></article>`).join('')}
-  <a class="household-link" href="household-expenses.html?v=20261212-house-reimburse">ดูประวัติค่าใช้จ่ายบ้าน ↗</a></section>`:'';
- list.innerHTML=(shops+house)||(!householdError?'<div class="empty">ไม่มีรายการรอเบิก</div>':'');
+ list.innerHTML=grouped||(!householdError?'<div class="empty">ไม่มีรายการรอเบิก</div>':'');
  if(householdError)list.insertAdjacentHTML('beforeend',`<p class="empty error">${esc(householdError)} · กดโหลดใหม่</p>`);
- list.querySelectorAll('[data-household-settle]').forEach(b=>b.onclick=()=>settleHousehold(householdRows.find(row=>row.id===b.dataset.householdSettle)));
+ if(location.hash==='#household-claims')document.getElementById('household-claims')?.scrollIntoView({block:'start'});
  if(summary.count>rows.length)list.insertAdjacentHTML('beforeend','<p>แสดงรายละเอียดล่าสุด 500 บิล โปรดเคลียร์รายการแล้วโหลดใหม่</p>');
  updateButton();
 }
 function selected(){return [...document.querySelectorAll('#list input:checked:not(:disabled)')].map(x=>x.value)}
-function pendingCard(){try{return cardKey?JSON.parse(localStorage.getItem(cardKey)||'null'):null}catch{return null}}
+function requestStorageKey(request){return request.household_claims?cardKey.replace('BOY_CARD_SETTLEMENT_V1:','BOY_COMBINED_SETTLEMENT_V1:'):cardKey;}
+function pendingCard(){
+ if(!cardKey)return null;
+ for(const key of [requestStorageKey({household_claims:true}),cardKey]){
+  try{const request=JSON.parse(localStorage.getItem(key)||'null');if(request)return request;}catch(_){}
+ }
+ return null;
+}
 function cardSelection(){return [...document.querySelectorAll('#cardOffsetRows input:checked')].map(x=>x.value)}
 function renderCards(){
  const list=document.querySelector('#cardOffsetRows');
@@ -151,43 +155,42 @@ function renderCards(){
 }
 function calcOffset(ids,cards){
  const picked=rows.filter(r=>ids.includes(r.id));
- const gross=picked.reduce((n,r)=>n+cents(r.total_amount),0);
+ const shopGross=picked.reduce((n,r)=>n+cents(r.total_amount),0);
+ const homeGross=householdRows.filter(r=>ids.includes(r.id)).reduce((n,r)=>n+cents(r.total_amount),0);
+ const gross=shopGross+homeGross;
  const credit=cardRows.filter(r=>cards.includes(r.id)).reduce((n,r)=>n+cents(r.remaining),0);
- const offset=Math.min(gross,credit);
- return {gross:gross/100,offset:offset/100,net:(gross-offset)/100,own:picked.every(r=>r.own_claim===true)};
+ const offset=Math.min(shopGross,credit);
+ return {gross:gross/100,shopGross:shopGross/100,homeGross:homeGross/100,offset:offset/100,net:(gross-offset)/100,
+  own:picked.length>0&&picked.every(r=>r.own_claim===true)};
 }
 function updateButton(){
  const ids=selected(),n=ids.length,cards=cardSelection(),p=pendingCard(),{own}=calcOffset(ids,cards);
  const mixedWithCard=!own&&cards.length>0&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true);
  settleBtn.disabled=cardBusy||!n||n>100||!!p||mixedWithCard||(own&&cardEnabled&&(!cardReady||cards.length>100));
- settleBtn.textContent=n>100?'เลือกได้ครั้งละไม่เกิน 100 บิล':n?'เคลียร์ '+n+' บิล':householdRows.length?'เคลียร์บิลร้านที่เลือก':'เคลียร์บิลที่เลือก';
+ settleBtn.textContent=n>100?'เลือกได้ครั้งละไม่เกิน 100 บิล':n?'เคลียร์ '+n+' บิล':'เคลียร์บิลที่เลือก';
  const totals=document.querySelector('#cardOffsetTotals');
  totals.hidden=!p&&!mixedWithCard&&!(n&&own&&cardEnabled&&!cardReady)&&!(n&&own&&cards.length>100);
  totals.textContent=p?'มีคำขอเคลียร์ยอดรอยืนยัน':mixedWithCard?'เลือกเฉพาะบิลของบัญชีนี้เพื่อหักบัตร หรือเอาติ๊กยอดบัตรออกถ้าไม่ต้องการหักรอบนี้':!cardReady?(cardFailed?'โหลดยอดบัตรไม่สำเร็จ กรุณากดโหลดใหม่ก่อนเคลียร์':'กำลังตรวจยอดบัตรเครดิต…'):'เลือกยอดบัตรได้ไม่เกิน 100 รายการต่อครั้ง';
  const retry=document.querySelector('#retryCardSettlement');retry.hidden=!p;retry.disabled=cardBusy;
- const all=document.querySelector('.bar .select-all');all.textContent=householdRows.length?'เลือกทุกบิลร้าน':'เลือกทั้งหมด';
 }
 function toggleAll(){const boxes=[...document.querySelectorAll('#list input:not(:disabled)')].slice(0,100);const all=boxes.length&&boxes.every(x=>x.checked);boxes.forEach(x=>x.checked=!all);updateButton()}
 function settleSelected(){
  const dialog=document.querySelector('#settlementDialog');if(cardBusy||dialog.open)return;
- const pending=pendingCard(),ids=pending?.payment_ids||selected(),pickedCards=cardSelection();
- const own=rows.filter(r=>ids.includes(r.id)).every(r=>r.own_claim===true);
+ const pending=pendingCard(),ids=pending?[...pending.payment_ids,...(pending.household_claims||[]).map(x=>'home:'+x.id)]:selected(),pickedCards=cardSelection();
+ const {own}=calcOffset(ids,[]);
  const cards=pending?.card_ids||(own?pickedCards:[]);
- const amounts=pending?{gross:pending.gross,offset:pending.offset,net:(cents(pending.gross)-cents(pending.offset))/100,own:true}:calcOffset(ids,cards);
+ const gross=pending?.gross??((cents(pending?.shop_gross)+cents(pending?.household_gross))/100);
+ const amounts=pending?{gross,offset:pending.offset,net:(cents(gross)-cents(pending.offset))/100}:calcOffset(ids,cards);
  if(!ids.length||ids.length>100||cards.length>100||(!pending&&document.querySelector('#settleBtn').disabled))return;
  if(!pending&&amounts.offset<=0)cards.length=0;
  const picked=new Map(rows.filter(row=>ids.includes(row.id)).map(row=>[row.id,cents(row.total_amount)]));
- review={ids,cards,amounts,pending,picked};
+ const homes=householdRows.filter(r=>ids.includes(r.id));
+ review={ids,cards,amounts,pending,picked,homes};
  openSettlementReview(amounts,pending?'ตรวจผลการเคลียร์ยอดเดิม':'ยืนยันเคลียร์ยอดเบิก',ids.length+' บิล',
   pending?'ตรวจคำขอเดิม ระบบจะไม่หักยอดซ้ำ':
-  (!own&&pickedCards.length?'ไม่หักบัตรกับบิลของบัญชีอื่น · ':'')+'กดยืนยันเมื่อชำระยอดสุทธิแล้ว ระบบไม่โอนเงินให้',pending?'ตรวจผล':'ยืนยันเคลียร์ยอด');
-}
-function settleHousehold(row){
- if(!row||cardBusy||document.querySelector('#settlementDialog').open)return;
- const gross=cents(row.amount)/100,amounts={gross,offset:0,net:gross};
- review={household:row,ids:[row.id],cards:[],amounts};
- openSettlementReview(amounts,'ยืนยันเคลียร์ค่าใช้จ่ายบ้าน',row.description,
-  'กดยืนยันเมื่อได้รับเงินคืนแล้ว · รายการบ้านไม่หักยอดบัตรของร้าน','ยืนยันเคลียร์ยอด');
+  (!own&&ids.some(id=>!id.startsWith('home:'))&&pickedCards.length?'ไม่หักบัตรกับบิลของบัญชีอื่น · ':
+   homes.length&&pickedCards.length?'ยอดบัตรไม่หักจากรายการบ้าน · ':'')+
+  'กดยืนยันเมื่อชำระยอดสุทธิแล้ว ระบบไม่โอนเงินให้',pending?'ตรวจผล':'ยืนยันเคลียร์ยอด');
 }
 function openSettlementReview(amounts,title,detail,notice,label){
  for(const key of ['gross','offset','net'])document.querySelector('#settlement'+key[0].toUpperCase()+key.slice(1)).textContent='฿'+money(amounts[key]);
@@ -200,22 +203,23 @@ function openSettlementReview(amounts,title,detail,notice,label){
 }
 async function confirmSettlement(){
  if(cardBusy||!review)return;
- const {ids,cards,amounts,pending,picked,household}=review;
+ const {ids,cards,amounts,pending,picked,homes}=review;
  const dialog=document.querySelector('#settlementDialog'),confirmButton=document.querySelector('#confirmSettlement');
  const cancel=document.querySelector('#cancelSettlement'),error=document.querySelector('#settlementError');
  let request=pending,changed=false,accepted=false;
  cardBusy=true;updateButton();confirmButton.disabled=cancel.disabled=true;error.hidden=true;
  try{
-  if(!request&&cards.length){
-   const next={request_id:crypto.randomUUID(),payment_ids:ids,card_ids:cards,gross:amounts.gross,offset:amounts.offset};
+  if(!request&&(cards.length||homes.length)){
+   const next=homes.length?{request_id:crypto.randomUUID(),payment_ids:ids.filter(id=>!id.startsWith('home:')),card_ids:cards,
+    household_claims:homes.map(row=>({id:row.household_id,expected_revision:row.revision})),
+    shop_gross:amounts.shopGross,household_gross:amounts.homeGross,offset:amounts.offset}:
+    {request_id:crypto.randomUUID(),payment_ids:ids,card_ids:cards,gross:amounts.gross,offset:amounts.offset};
    if(!cardKey)throw Error('กรุณาเข้าสู่ระบบใหม่ก่อนเคลียร์ยอด');
-   localStorage.setItem(cardKey,JSON.stringify(next));request=next;review.pending=next;
+   localStorage.setItem(requestStorageKey(next),JSON.stringify(next));request=next;review.pending=next;
   }
   let result;
-  if(household){
-   result=await bounded(api('householdSettle',{id:household.id,expected_revision:household.revision}));
-  }else if(request){
-   result=await bounded(api('cardSettle',request));
+  if(request){
+   result=await bounded(api(request.household_claims?'combinedSettle':'cardSettle',request));
   }else{
    const current=(await bounded(api('reimbursements'))).rows||[];
    const available=new Map(current.filter(row=>row.can_settle).map(row=>[row.id,cents(row.total_amount)]));
@@ -225,13 +229,13 @@ async function confirmSettlement(){
   }
   if(result?.status!=='success')throw Error('ฐานกลางยังไม่ยืนยัน');
   accepted=true;
-  if(request)localStorage.removeItem(cardKey);
+  if(request)localStorage.removeItem(requestStorageKey(request));
   dialog.close();await load();
   const status=document.querySelector('#settlementStatus');status.classList.remove('error');status.hidden=false;
   status.textContent='เคลียร์แล้ว '+ids.length+' บิล · หักบัตร ฿'+money(result.offset??0)+' · ยอดสุทธิ ฿'+money(result.net??amounts.net);
  }catch(e){
-  if(changed||((request||household)&&['P0001','42501','22P02'].includes(e.code))){
-   if(request)localStorage.removeItem(cardKey);
+  if(changed||(request&&['P0001','42501','22P02'].includes(e.code))){
+   if(request)localStorage.removeItem(requestStorageKey(request));
    dialog.close();await load();
    const status=document.querySelector('#settlementStatus');status.classList.add('error');status.hidden=false;status.textContent=e.message;
   }else{

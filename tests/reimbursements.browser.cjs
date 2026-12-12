@@ -9,10 +9,13 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
    window.__calls.push({name,args});if(name==='settle_reimbursements'){window.__settled.push(...args.payload.payment_ids);return{data:{status:'success',settled:args.payload.payment_ids.length}};}
    if(name==='list_personal_card_charges')return{data:{rows:__used?[]:[{id:'fixture-card',description:'ของส่วนตัว',purchase_date:'2026-11-18',remaining:2000}]}};
    if(name==='get_household_reimbursements')return{data:{entries:window.__houseSettled?[]:[{id:'home-claim',description:'ค่าซ่อมบ้าน',amount:300,expense_date:'2026-11-21',revision:4}],total:window.__houseSettled?0:300}};
-   if(name==='settle_household_reimbursement'){window.__houseSettled=true;return{data:{status:'success'}};}
+   if(name==='settle_combined_reimbursements'){const p=args.payload;
+    if(window.__failCardOnce){window.__failCardOnce=false;return{error:{message:'ไม่ได้รับคำตอบจากฐานกลาง'}};}
+    window.__houseSettled=true;window.__settled.push(...p.payment_ids);window.__used=!!p.card_ids.length;
+    return{data:{status:'success',offset:p.offset,net:p.shop_gross+p.household_gross-p.offset}};}
    if(name==='settle_reimbursements_with_card'){if(window.__failCardOnce){window.__failCardOnce=false;return{error:{message:'ไม่ได้รับคำตอบจากฐานกลาง'}};}
     window.__settled.push(...args.payload.payment_ids);window.__used=true;return{data:{status:'success',offset:2000,net:3492}};}
-   if(name==='get_reimbursement_history')return{data:[{settled_at:'2026-11-20T12:00:00Z',gross:5492,offset:2000,net:3492,bills:[{branch:'BigC พัทยาใต้',date:'2026-11-18',amount:5492,lines:[{description:'Track light 8 ดวง',amount:1200}]}]}]};
+   if(name==='get_reimbursement_history')return{data:[{settled_at:'2026-11-20T12:00:00Z',gross:5792,offset:2000,net:3792,bills:[{branch:'BigC พัทยาใต้',date:'2026-11-18',amount:5492,lines:[{description:'Track light 8 ดวง',amount:1200}]},{branch:'ค่าใช้จ่ายบ้าน',date:'2026-11-21',amount:300,lines:[{description:'ค่าซ่อมบ้าน',amount:300}]}]}]};
    const rows=[{id:'fixture-payment',branch_id:'south',branch_name:'BigC พัทยาใต้',transaction_date:'2026-11-18',total_amount:5492,lines:[{description:'Track light 8 ดวง',amount:1200,supplier:'ร้าน A & B'},{description:'ข้อต่อ 3 ทาง',amount:350},{description:'ป้าย 60*80 6ป้าย , A3 2ป้าย',amount:3942}],can_settle:true},{id:'fixture-tawana',branch_id:'tawana',branch_name:'ทาวน่า',transaction_date:'2026-11-19',total_amount:window.__changeTotal?855:854,lines:[{description:'ซ่อมเครื่องทำน้ำแข็ง',amount:500},{description:'เลี้ยงอาหารพนักงาน',amount:354}],can_settle:true},{id:'fixture-later',branch_id:'south',branch_name:'BigC พัทยาใต้',transaction_date:'2026-11-20',total_amount:100,lines:[{description:'ค่าขนส่ง',amount:100}],can_settle:true}].filter(row=>!window.__settled.includes(row.id));
    if(window.__newBranch)rows.push({id:'future-claim',branch_id:'new-branch-id',branch_code:'FUTURE-STORE',
     branch_name:'สาขาเปิดใหม่',transaction_date:'2026-12-12',total_amount:123.45,lines:[{description:'รายจ่ายสาขาใหม่',amount:123.45}],can_settle:true});
@@ -29,13 +32,11 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  assert.equal(await page.locator('.branch-group').count(),3);
  const house=page.getByRole('region',{name:'ค่าใช้จ่ายบ้าน'});
  assert.match(await house.textContent(),/ค่าซ่อมบ้าน/);
- await house.getByRole('button',{name:'เคลียร์รายการบ้าน'}).click();
+ await house.getByRole('checkbox').check();
+ await page.locator('#settleBtn').click();
  assert.equal(await page.locator('#settlementOffset').textContent(),'฿0.00');
  assert.equal(await page.locator('#settlementNet').textContent(),'฿300.00');
- await page.locator('#confirmSettlement').click();
- await house.waitFor({state:'hidden'});
- await page.waitForFunction(()=>document.getElementById('total').textContent==='6,446.00');
- assert.deepEqual(await page.evaluate(()=>__calls.find(c=>c.name==='settle_household_reimbursement').args.payload),{id:'home-claim',expected_revision:4});
+ await page.locator('#cancelSettlement').click();
  assert.equal(await page.evaluate(()=>__settled.length),0);
  const south=page.getByRole('region',{name:'BigC พัทยาใต้'});
  const southBill=south.locator('.item').filter({hasText:'Track light 8'});
@@ -64,9 +65,9 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  assert.equal(await page.locator('#cardOffsetRows input').isChecked(),false);
  await page.locator('#cardOffsetRows input').check();await page.locator('#cardOffsetChoices summary').click();
  await page.locator('#settleBtn').click();const dialog=page.getByRole('dialog');
- assert.equal(await dialog.locator('#settlementGross').textContent(),'฿5,492.00');
+ assert.equal(await dialog.locator('#settlementGross').textContent(),'฿5,792.00');
  assert.equal(await dialog.locator('#settlementOffset').textContent(),'฿2,000.00');
- assert.equal(await dialog.locator('#settlementNet').textContent(),'฿3,492.00');
+ assert.equal(await dialog.locator('#settlementNet').textContent(),'฿3,792.00');
  assert.equal(await dialog.evaluate(e=>e.scrollWidth>e.clientWidth),false);
  await dialog.screenshot({path:`/private/tmp/boy-reimbursement-confirm-${width}.png`});
  assert.equal(await page.evaluate(()=>__settled.length),0);
@@ -92,11 +93,13 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  await page.locator('#confirmSettlement').click();
  await page.waitForFunction(()=>document.getElementById('list').textContent.includes('ไม่มีรายการรอเบิก'));
  const calls=await page.evaluate(()=>window.__calls);assert.deepEqual(calls.find(c=>c.name==='settle_reimbursements').args.payload.payment_ids.sort(),['fixture-later','fixture-tawana']);
- const offset=calls.find(c=>c.name==='settle_reimbursements_with_card').args.payload;
- assert.deepEqual({...offset,request_id:undefined},{request_id:undefined,payment_ids:['fixture-payment'],card_ids:['fixture-card'],gross:5492,offset:2000});assert.ok(offset.request_id);
- assert.deepEqual(calls.filter(c=>c.name==='settle_reimbursements_with_card').map(c=>c.args.payload),[offset,offset]);
+ const offset=calls.find(c=>c.name==='settle_combined_reimbursements').args.payload;
+ assert.deepEqual({...offset,request_id:undefined},{request_id:undefined,payment_ids:['fixture-payment'],card_ids:['fixture-card'],
+  household_claims:[{id:'home-claim',expected_revision:4}],shop_gross:5492,household_gross:300,offset:2000});assert.ok(offset.request_id);
+ assert.deepEqual(calls.filter(c=>c.name==='settle_combined_reimbursements').map(c=>c.args.payload),[offset,offset]);
  await page.locator('#historyTab').click();await page.locator('#reimbursementHistory summary').click();
- assert.match(await page.locator('#reimbursementHistory').textContent(),/หักบัตร ฿2,000.00 · โอนสุทธิ ฿3,492.00/);
+ assert.match(await page.locator('#reimbursementHistory').textContent(),/หักบัตร ฿2,000.00 · โอนสุทธิ ฿3,792.00/);
+ await page.locator('#reimbursementHistory').getByText('ค่าซ่อมบ้าน').waitFor();
  await page.locator('#reimbursementHistory').getByText('Track light 8 ดวง').waitFor();
  assert.equal(await page.locator('#list').isVisible(),false);
  await page.locator('#pendingTab').click();assert.equal(await page.locator('#reimbursementHistory').isVisible(),false);

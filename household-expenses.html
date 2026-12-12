@@ -2,6 +2,7 @@
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f3f8f5"><title>ค่าใช้จ่ายบ้าน | BOY Operations</title>
 <link rel="stylesheet" href="assets/css/finance-entry.css?v=20261212-expense-edit">
+<link rel="stylesheet" href="assets/css/expense-app.css?v=20261121-expense1">
 <style id="boyAuthPendingStyle">html{visibility:hidden}</style>
 <style>
 html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"] .entry-shell>section{visibility:visible}
@@ -22,11 +23,11 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 <body data-require-online="1">
 <div id="boyAuthFallback" role="status">กำลังตรวจสอบการเข้าใช้…</div>
 <script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script>
-<header class="entry-header"><strong>ค่าใช้จ่ายบ้าน</strong></header>
+<header class="entry-header"><strong class="entry-task-name">รายจ่าย</strong><button id="houseBranchMenu" class="entry-branch-picker" type="button" data-expense-menu aria-haspopup="dialog" aria-controls="expenseNavigation" aria-expanded="false">สาขา: <strong>ค่าใช้จ่ายบ้าน</strong> ⌄</button></header>
 <main class="entry-shell">
  <nav class="house-links" aria-label="ทางลัด"><a href="expenses.html">‹ รายจ่ายร้าน</a><a href="index.html">หน้าแรก</a></nav>
  <p id="houseStatus" class="entry-notice" role="status" hidden></p>
- <nav id="houseTabs" class="entry-tabs" aria-label="รายจ่ายบ้าน" hidden><button id="houseEntryTab" class="active" type="button">บันทึก</button><button id="houseHistoryTab" type="button">ประวัติ</button><button id="houseReimbursementTab" type="button">รอเบิก</button></nav>
+ <nav id="houseTabs" class="entry-tabs" aria-label="รายจ่ายบ้าน" hidden><button id="houseEntryTab" class="active" type="button">บันทึก</button><button id="houseHistoryTab" type="button">ประวัติ</button><a id="houseReimbursementTab" href="reimbursements.html?v=20261213-unified#household-claims">รอเบิก</a></nav>
  <section id="houseEntry" class="entry-panel" hidden>
   <h1>บันทึกรายจ่ายบ้าน</h1>
   <label class="posting-date-label" for="houseDate">วันที่รายจ่าย</label>
@@ -51,10 +52,6 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
    <button id="houseNextMonth" type="button" class="entry-secondary" aria-label="เดือนถัดไป">›</button>
   </div></div>
   <p id="houseTotal" role="status"></p><ul id="houseRows" class="house-list"></ul>
- </section>
- <section id="houseReimbursements" class="entry-panel" hidden>
-  <h2>รอเบิกค่าใช้จ่ายบ้าน</h2><p id="houseReimbursementTotal" role="status"></p>
-  <ul id="houseReimbursementRows" class="house-list"></ul>
  </section>
 </main>
 <datalist id="houseItems"></datalist>
@@ -81,6 +78,7 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
  <div class="entry-actions"><button id="closeHouseEdit" class="entry-secondary" type="button">ยกเลิก</button><button id="confirmHouseEdit" class="entry-primary" type="submit">บันทึกการแก้ไข</button></div></form>
 </dialog>
 <script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js"></script>
+<script src="assets/js/boy-branches.js?v=20261122-entry1"></script><script src="assets/js/expense-app.js?v=20261213-unified"></script>
 <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script>
-<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261212-house-reimburse"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261213-unified"></script>
 </body></html>

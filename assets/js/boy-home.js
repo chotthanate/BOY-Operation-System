@@ -108,7 +108,7 @@
       : { count: remoteCount, date: remoteDate };
   }
 
-  function renderTasks(visible, allowLocal, fallback) {
+  function renderTasks(visible, allowLocal, fallback, householdClaims = 0) {
     const tasks = [];
     let reimbursements = 0;
     const claimBranches = [];
@@ -131,7 +131,8 @@
         tasks.push(row('รอรับสินค้า', branch.name, `${branch.receipts} บิล`, receivingUrl(branch.code), 'pending'));
       }
     }
-    if (reimbursements > 0) tasks.push(row('รอเบิกค่าใช้จ่าย', claimBranches.join(' · '), `${reimbursements} บิล`, 'reimbursements.html', 'pending'));
+    if (householdClaims > 0) {reimbursements += Number(householdClaims);claimBranches.push('ค่าใช้จ่ายบ้าน');}
+    if (reimbursements > 0) tasks.push(row('รอเบิกค่าใช้จ่าย', claimBranches.join(' · '), `${reimbursements} บิล`, 'reimbursements.html?v=20261213-unified', 'pending'));
     if (fallback && tasks.length) tasks.push(element('li', 'home-empty', fallback));
     list('home-tasks', tasks, fallback || 'ไม่มีงานค้าง');
   }
@@ -179,7 +180,7 @@
         (branch.sales_at&&Number.isFinite(stamp.getTime())?' · '+(branch.sales_source==='gpos'&&Date.now()-stamp>2700000?'ยอดค้าง ':'')+timeFormat.format(stamp)+' น.':''):null;
       return row(branch.name, detail, value, reportUrl(branch.code, data.date), available ? 'recorded' : 'pending');
     }), 'ไม่มีสาขาที่เข้าถึงได้');
-    renderTasks(visible, false);
+    renderTasks(visible, false, undefined, data.household_reimbursements);
     list('home-recent', data.recent.flatMap(event => {
       const branch = visible.find(item => item.code === event.branch_code);
       if (!branch || !Object.hasOwn(checkoutLabels, event.kind)) return [];
