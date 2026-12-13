@@ -39,7 +39,8 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  assert.match(await house.textContent(),/ค่าซ่อมบ้าน/);
  await house.getByRole('checkbox').check();
  await page.locator('#settleBtn').click();
- assert.equal(await page.locator('#settlementOffset').textContent(),'฿0.00');
+ assert.equal(await page.locator('#settlementOffsetStatic').textContent(),'฿0.00');
+ assert.equal(await page.locator('#settlementCardDetails').isHidden(),true);
  assert.equal(await page.locator('#settlementNet').textContent(),'฿300.00');
  await page.locator('#cancelSettlement').click();
  assert.equal(await page.evaluate(()=>__settled.length),0);
@@ -61,6 +62,8 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  await page.locator('#settleBtn').click();
  const detail=page.locator('#settlementCardDetails');
  await detail.locator('summary').click();
+ assert.match(await detail.locator('summary').textContent(),/หักยอดใช้บัตรเครดิต.*฿5,492.00/);
+ assert.equal(await page.locator('#settlementOffsetStaticRow').isHidden(),true);
  assert.equal(await page.locator('#settlementOffset').textContent(),'฿5,492.00');
  assert.match(await detail.textContent(),/ของส่วนตัว.*หักบางส่วนจาก ฿6,000.00.*฿5,492.00/);
  assert.equal(await page.locator('#settlementNet').textContent(),'฿300.00','card never reduces the household portion');
@@ -91,7 +94,7 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  await other.uncheck();
  await page.locator('#cardOffsetChoices summary').click();await page.locator('#cardOffsetRows input').uncheck();
  await page.locator('#settleBtn').click();
- assert.equal(await page.locator('#settlementOffset').textContent(),'฿0.00');
+ assert.equal(await page.locator('#settlementOffsetStatic').textContent(),'฿0.00');
  await page.locator('#cancelSettlement').click();
  assert.equal(await page.locator('#cardOffsetRows input').isChecked(),false);
  await page.locator('#cardOffsetRows input').check();await page.locator('#cardOffsetChoices summary').click();
@@ -113,7 +116,7 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  await page.waitForFunction(()=>document.getElementById('total').textContent==='954.00');
  assert.match(await page.locator('#count').textContent(),/3 รายการ · 2 บิล/);
  await page.locator('.bar .select-all').click();await page.locator('#settleBtn').click();
- assert.equal(await dialog.locator('#settlementOffset').textContent(),'฿0.00');
+ assert.equal(await dialog.locator('#settlementOffsetStatic').textContent(),'฿0.00');
  assert.equal(await dialog.locator('#settlementNet').textContent(),'฿954.00');
  await page.evaluate(()=>{window.__changeTotal=true;});
  await page.locator('#confirmSettlement').click();

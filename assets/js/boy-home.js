@@ -132,7 +132,7 @@
       }
     }
     if (householdClaims > 0) {reimbursements += Number(householdClaims);claimBranches.push('ค่าใช้จ่ายบ้าน');}
-    if (reimbursements > 0) tasks.push(row('รอเบิกค่าใช้จ่าย', claimBranches.join(' · '), `${reimbursements} บิล`, 'reimbursements.html?v=20261214-card-details', 'pending'));
+    if (reimbursements > 0) tasks.push(row('รอเบิกค่าใช้จ่าย', claimBranches.join(' · '), `${reimbursements} บิล`, 'reimbursements.html?v=20261214-card-clearing', 'pending'));
     if (fallback && tasks.length) tasks.push(element('li', 'home-empty', fallback));
     list('home-tasks', tasks, fallback || 'ไม่มีงานค้าง');
   }

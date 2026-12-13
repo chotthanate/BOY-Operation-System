@@ -20,8 +20,12 @@
 .settlement-totals dt{min-width:0}.settlement-totals dd{margin:0;white-space:nowrap;font-weight:750}
 .settlement-totals .net{border-radius:10px;background:var(--soft);padding:12px 10px;margin-top:4px}
 .settlement-totals .net dd{font-size:21px;color:var(--green)}
-#settlementCardDetails{margin:8px 0 12px;font-size:14px}
-#settlementCardDetails summary{cursor:pointer;color:var(--green);padding:7px 0;min-height:40px}
+#settlementCardDetails{font-size:14px}
+#settlementCardDetails summary{cursor:pointer;color:var(--green);list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:9px 0;font-size:16px}
+#settlementCardDetails summary::-webkit-details-marker{display:none}
+#settlementCardDetails summary strong{white-space:nowrap}
+#settlementCardDetails summary strong::after{content:' ▾';font-size:.8em}
+#settlementCardDetails[open] summary strong::after{content:' ▴'}
 #settlementCardLines{list-style:none;margin:0;padding:0}
 #settlementCardLines li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
 #settlementCardLines span{min-width:0;overflow-wrap:anywhere}
@@ -41,10 +45,12 @@
  <h2 id="settlementTitle">ยืนยันเคลียร์ยอดเบิก</h2><p id="settlementCount"></p>
  <dl class="settlement-totals">
   <div><dt>ยอดเบิกรวม</dt><dd id="settlementGross"></dd></div>
-  <div><dt>หักยอดใช้บัตรเครดิต</dt><dd id="settlementOffset"></dd></div>
+  <div id="settlementOffsetStaticRow"><dt>หักยอดใช้บัตรเครดิต</dt><dd id="settlementOffsetStatic"></dd></div>
+ </dl>
+ <details id="settlementCardDetails" hidden><summary><span>หักยอดใช้บัตรเครดิต</span><strong id="settlementOffset"></strong></summary><ul id="settlementCardLines"></ul></details>
+ <dl class="settlement-totals">
   <div class="net"><dt>ยอดสุทธิที่ต้องจ่าย</dt><dd id="settlementNet"></dd></div>
  </dl>
- <details id="settlementCardDetails" hidden><summary id="settlementCardSummary">ดูรายการบัตรที่หัก</summary><ul id="settlementCardLines"></ul></details>
  <p id="settlementNotice">กดยืนยันเมื่อชำระยอดสุทธิแล้ว ระบบไม่โอนเงินให้</p>
  <p id="settlementError" class="error" role="alert" hidden></p>
  <div class="settlement-actions"><button id="cancelSettlement" class="select-all" type="button">กลับไปตรวจ</button><button id="confirmSettlement" class="settle" type="button">ยืนยันเคลียร์ยอด</button></div>
@@ -66,7 +72,7 @@ function setupCardOffset(){
  document.querySelector('#pendingTab').onclick=()=>showReimbursementHistory(false);
  document.querySelector('#historyTab').onclick=()=>showReimbursementHistory(true);
  document.querySelector('#reloadBtn').onclick=()=>document.querySelector('#reimbursementHistory').hidden?load():showReimbursementHistory(true);
- document.querySelector('.summary').insertAdjacentHTML('afterend','<section id="cardOffsetPanel" hidden><details id="cardOffsetChoices"><summary>รายการบัตรเครดิตที่จะหัก</summary><p id="cardLimit" hidden></p><div id="cardOffsetRows"></div><a class="card-offset-link" href="personal-card.html">ดูบัตรเครดิตส่วนตัว ↗</a></details><p id="cardOffsetTotals" role="status" hidden></p><button id="retryCardSettlement" class="select-all" type="button" hidden>ตรวจผลการเคลียร์ยอดเดิม</button></section>');
+ document.querySelector('.summary').insertAdjacentHTML('afterend','<section id="cardOffsetPanel" hidden><details id="cardOffsetChoices"><summary>รายการบัตรเครดิตที่จะหัก</summary><p id="cardLimit" hidden></p><div id="cardOffsetRows"></div><a class="card-offset-link" href="personal-card.html?v=20261214-clearing">ดูบัตรเครดิตและค่าใช้จ่ายอื่นๆ ↗</a></details><p id="cardOffsetTotals" role="status" hidden></p><button id="retryCardSettlement" class="select-all" type="button" hidden>ตรวจผลการเคลียร์ยอดเดิม</button></section>');
  document.querySelector('#retryCardSettlement').onclick=()=>settleSelected();
  document.querySelector('#cancelSettlement').onclick=()=>document.querySelector('#settlementDialog').close();
  document.querySelector('#confirmSettlement').onclick=()=>void confirmSettlement();
@@ -192,7 +198,7 @@ function cardAllocations(cards,offset){
 function showCardAllocations(allocations){
  const details=document.querySelector('#settlementCardDetails'),list=document.querySelector('#settlementCardLines');
  details.hidden=!allocations.length;details.open=false;
- document.querySelector('#settlementCardSummary').textContent='ดูรายการบัตรที่หัก · '+allocations.length+' รายการ';
+ document.querySelector('#settlementOffsetStaticRow').hidden=!!allocations.length;
  list.replaceChildren(...allocations.map(row=>{
   const li=document.createElement('li'),label=document.createElement('span'),date=document.createElement('small'),amount=document.createElement('strong');
   label.textContent=row.description;date.textContent=dateText(row.purchase_date);
@@ -244,6 +250,7 @@ async function settleSelected(){
 }
 function openSettlementReview(amounts,title,detail,notice,label){
  for(const key of ['gross','offset','net'])document.querySelector('#settlement'+key[0].toUpperCase()+key.slice(1)).textContent='฿'+money(amounts[key]);
+ document.querySelector('#settlementOffsetStatic').textContent='฿'+money(amounts.offset);
  document.querySelector('#settlementTitle').textContent=title;
  document.querySelector('#settlementCount').textContent=detail;
  document.querySelector('#settlementNotice').textContent=notice;
