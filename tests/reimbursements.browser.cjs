@@ -4,10 +4,13 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
 (async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true});try{for(const width of [390,1440]){
  const page=await browser.newPage({viewport:{width,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(()=>{
-  window.__calls=[];window.__settled=[];window.__used=false;window.__changeTotal=false;window.__failCardOnce=false;window.__houseSettled=false;
+  window.__calls=[];window.__settled=[];window.__used=false;window.__changeTotal=false;window.__failCardOnce=false;window.__houseSettled=false;window.__cardBalance=0;
   window.supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:'fixture'}}}})},schema:()=>({rpc:async(name,args)=>{
    window.__calls.push({name,args});if(name==='settle_reimbursements'){window.__settled.push(...args.payload.payment_ids);return{data:{status:'success',settled:args.payload.payment_ids.length}};}
-   if(name==='list_personal_card_charges')return{data:{rows:__used?[]:[{id:'fixture-card',description:'ของส่วนตัว',purchase_date:'2026-11-18',remaining:2000}]}};
+   if(name==='list_personal_card_charges'){
+    if(window.__failCardRead)return{error:{message:'โหลดไม่ได้'}};
+    return{data:{rows:__used||!__cardBalance?[]:[{id:'fixture-card',description:'ของส่วนตัว',purchase_date:'2026-11-18',remaining:__cardBalance}]}};
+   }
    if(name==='get_household_reimbursements')return{data:{entries:window.__houseSettled?[]:[{id:'home-claim',description:'ค่าซ่อมบ้าน',amount:300,expense_date:'2026-11-21',revision:4}],total:window.__houseSettled?0:300}};
    if(name==='settle_combined_reimbursements'){const p=args.payload;
     if(window.__failCardOnce){window.__failCardOnce=false;return{error:{message:'ไม่ได้รับคำตอบจากฐานกลาง'}};}
@@ -23,11 +26,13 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
   }})})};
  });
  await page.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin!=='https://fixture.local')return route.fulfill({body:'',contentType:'text/javascript'});
-  if(u.pathname.endsWith('boy-auth-guard.js'))return route.fulfill({body:"window.BOY_AUTH_CONTEXT={profile:{company_role:'admin'}};window.BOY_AUTH_SCREEN?.ready();document.querySelector('#boyAuthPendingStyle')?.remove();",contentType:'text/javascript'});
+  if(u.pathname.endsWith('boy-auth-guard.js'))return route.fulfill({body:"window.__allowAuth=()=>{window.BOY_AUTH_CONTEXT={profile:{company_role:'admin'}};window.BOY_AUTH_SCREEN?.ready();document.querySelector('#boyAuthPendingStyle')?.remove();window.dispatchEvent(new Event('boy-auth-ready'));};",contentType:'text/javascript'});
   if(u.pathname.endsWith('boy-central-config.js'))return route.fulfill({body:"window.BOY_CENTRAL_CONFIG={url:'https://example.invalid',publishableKey:'fixture'}",contentType:'text/javascript'});
   const f=path.join(root,u.pathname);return route.fulfill({body:fs.existsSync(f)?fs.readFileSync(f):'',contentType:f.endsWith('.html')?'text/html':f.endsWith('.css')?'text/css':'text/javascript'});
  });
- await page.goto('https://fixture.local/reimbursements.html');await page.waitForFunction(()=>document.getElementById('total').textContent.includes('6,746'));
+ await page.goto('https://fixture.local/reimbursements.html');
+ assert.equal(await page.evaluate(()=>__calls.length),0,'must not read or enable settlement before role is known');
+ await page.evaluate(()=>__allowAuth());await page.waitForFunction(()=>document.getElementById('total').textContent.includes('6,746'));
  assert.match(await page.locator('#count').textContent(),/7 รายการ · 4 บิล/);
  assert.equal(await page.locator('.branch-group').count(),3);
  const house=page.getByRole('region',{name:'ค่าใช้จ่ายบ้าน'});
@@ -52,6 +57,22 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await page.screenshot({path:`/private/tmp/boy-reimbursements-${width}.png`,fullPage:true});
  await southBill.locator('input').check();
+ await page.evaluate(()=>{__cardBalance=2000;});
+ await page.locator('#settleBtn').click();
+ await page.locator('#settlementDialog').waitFor({state:'visible'});
+ assert.equal(await page.locator('#settlementOffset').textContent(),'฿2,000.00','checkout must read a card entered on another device after load');
+ await page.evaluate(()=>{__cardBalance=2417;});
+ await page.locator('#confirmSettlement').click();
+ await page.locator('#settlementStatus').getByText(/ยอดบัตรเปลี่ยนแล้ว/).waitFor();
+ assert.equal(await page.evaluate(()=>__settled.length),0,'changed quote must never be written');
+ await page.evaluate(()=>{__failCardRead=true;});
+ await page.locator('#settleBtn').click();
+ await page.locator('#cardOffsetTotals').getByText(/โหลดยอดบัตรไม่สำเร็จ/).waitFor();
+ assert.equal(await page.locator('#settlementDialog').isVisible(),false);
+ await page.evaluate(()=>{__failCardRead=false;__cardBalance=2000;});
+ await page.locator('#reloadBtn').click();
+ await page.locator('#cardOffsetRows input').waitFor({state:'attached'});
+ await house.getByRole('checkbox').check();await southBill.locator('input').check();
  assert.equal(await page.locator('#cardOffsetChoices').getAttribute('open'),null);
  assert.equal(await page.locator('#cardOffsetRows input').isChecked(),true);
  const other=page.locator('#list input[value="fixture-tawana"]');

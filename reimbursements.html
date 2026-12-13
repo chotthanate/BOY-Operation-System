@@ -29,7 +29,7 @@
 .card-offset-link{display:inline-block;padding:7px 0;color:inherit}
 [hidden]{display:none!important}
 </style>
-<style id="boyAuthPendingStyle">html{visibility:hidden}</style></head><body><div id="boyAuthFallback" role="status" style="visibility:visible;position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:24px;background:#f3f8f5;color:#193d34;font:16px system-ui;text-align:center"><div><p>กำลังเปิดหน้า…</p><button type="button" onclick="location.reload()" style="min-height:44px;padding:10px 22px;border:0;border-radius:12px;background:#08735e;color:white;font:inherit">ลองใหม่</button></div></div><script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script><main class="wrap"><header class="top"><button class="back" onclick="location.href='index.html'">‹</button><div><h1>รอเบิกค่าใช้จ่าย</h1></div><button id="reloadBtn" class="back" onclick="load()" aria-label="โหลดรายการใหม่">↻</button></header><section class="summary"><div class="stat"><span>ยอดรอเบิก</span><strong id="total">—</strong></div><div class="stat"><span>รายการรอเบิก</span><strong id="count">—</strong></div></section><p id="settlementStatus" role="status" hidden></p><section class="list" id="list" aria-label="รายการรอเบิกแยกตามสาขา"><div class="empty">กำลังโหลดรายการ...</div></section><div class="bar"><button class="select-all" onclick="toggleAll()">เลือกทั้งหมด</button><button class="settle" id="settleBtn" onclick="settleSelected()" disabled>เคลียร์รายการที่เลือก</button></div></main>
+<style id="boyAuthPendingStyle">html{visibility:hidden}</style></head><body data-require-online="1"><div id="boyAuthFallback" role="status" style="visibility:visible;position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:24px;background:#f3f8f5;color:#193d34;font:16px system-ui;text-align:center"><div><p>กำลังเปิดหน้า…</p><button type="button" onclick="location.reload()" style="min-height:44px;padding:10px 22px;border:0;border-radius:12px;background:#08735e;color:white;font:inherit">ลองใหม่</button></div></div><script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script><main class="wrap"><header class="top"><button class="back" onclick="location.href='index.html'">‹</button><div><h1>รอเบิกค่าใช้จ่าย</h1></div><button id="reloadBtn" class="back" onclick="load()" aria-label="โหลดรายการใหม่">↻</button></header><section class="summary"><div class="stat"><span>ยอดรอเบิก</span><strong id="total">—</strong></div><div class="stat"><span>รายการรอเบิก</span><strong id="count">—</strong></div></section><p id="settlementStatus" role="status" hidden></p><section class="list" id="list" aria-label="รายการรอเบิกแยกตามสาขา"><div class="empty">กำลังโหลดรายการ...</div></section><div class="bar"><button class="select-all" onclick="toggleAll()">เลือกทั้งหมด</button><button class="settle" id="settleBtn" onclick="settleSelected()" disabled>เคลียร์รายการที่เลือก</button></div></main>
 <dialog id="settlementDialog" aria-labelledby="settlementTitle">
  <h2 id="settlementTitle">ยืนยันเคลียร์ยอดเบิก</h2><p id="settlementCount"></p>
  <dl class="settlement-totals">
@@ -42,11 +42,16 @@
  <div class="settlement-actions"><button id="cancelSettlement" class="select-all" type="button">กลับไปตรวจ</button><button id="confirmSettlement" class="settle" type="button">ยืนยันเคลียร์ยอด</button></div>
 </dialog>
 <script>
-let rows=[],householdRows=[],householdTotal=0,householdError='',central,summary={},cardRows=[],cardKey='',cardEnabled=false,cardBusy=false,review=null,cardReady=false,cardFailed=false;
+let rows=[],householdRows=[],householdTotal=0,householdError='',central,summary={},cardRows=[],cardKey='',cardEnabled=false,cardBusy=false,review=null,cardReady=false,cardFailed=false,started=false,preparing=false;
 const cardChoices=new Map();
 const householdBranch='household-expenses',householdName='ค่าใช้จ่ายบ้าน';
-document.addEventListener('DOMContentLoaded',()=>{setupCardOffset();load();});
-window.addEventListener('boy-auth-ready',()=>{if(document.querySelector('#cardOffsetPanel')&&cardKey)void loadCardChoices();});
+document.addEventListener('DOMContentLoaded',()=>{setupCardOffset();startReimbursements();});
+window.addEventListener('boy-auth-ready',startReimbursements);
+function startReimbursements(){
+ if(started||!document.querySelector('#cardOffsetPanel')||!window.BOY_AUTH_CONTEXT?.profile)return;
+ cardEnabled=['admin','manager'].includes(window.BOY_AUTH_CONTEXT.profile.company_role);
+ started=true;void load();
+}
 function setupCardOffset(){
  document.querySelector('.summary').insertAdjacentHTML('beforebegin','<nav class="filters" aria-label="หน้ารอเบิก"><button id="pendingTab" class="active" type="button" aria-pressed="true">รอเบิก</button><button id="historyTab" type="button" aria-pressed="false">ประวัติการเบิก</button></nav>');
  document.querySelector('.bar').insertAdjacentHTML('afterend','<section id="reimbursementHistory" hidden aria-live="polite"></section>');
@@ -79,12 +84,15 @@ async function load(){document.getElementById('reloadBtn').disabled=true;list.in
 let cardLoad;
 function loadCardChoices(){
  if(cardLoad)return cardLoad;
- cardEnabled=['admin','manager'].includes(window.BOY_AUTH_CONTEXT?.profile?.company_role)||!!pendingCard();
+ cardEnabled=['admin','manager'].includes(window.BOY_AUTH_CONTEXT?.profile?.company_role);
  if(!cardEnabled)return;
  document.querySelector('#cardOffsetPanel').hidden=!document.querySelector('#reimbursementHistory').hidden;
  cardReady=false;cardFailed=false;updateButton();
- cardLoad=(async()=>{try{cardRows=(await bounded(api('cards'))).rows||[];cardReady=true;renderCards();}
-  catch(e){cardRows=[];cardFailed=true;document.querySelector('#cardOffsetRows').textContent='โหลดยอดบัตรไม่สำเร็จ';updateButton();}})().finally(()=>{cardLoad=null;});
+ cardLoad=(async()=>{try{
+  const data=await bounded(api('cards'));
+  if(!Array.isArray(data?.rows))throw Error('ยังไม่ได้รับยอดบัตรจากฐานกลาง');
+  cardRows=data.rows;cardReady=true;renderCards();
+ }catch(e){cardRows=[];cardFailed=true;document.querySelector('#cardOffsetRows').textContent='โหลดยอดบัตรไม่สำเร็จ';updateButton();}})().finally(()=>{cardLoad=null;});
  return cardLoad;
 }
 let historyRequest=0;
@@ -166,18 +174,28 @@ function calcOffset(ids,cards){
 function updateButton(){
  const ids=selected(),n=ids.length,cards=cardSelection(),p=pendingCard(),{own}=calcOffset(ids,cards);
  const mixedWithCard=!own&&cards.length>0&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true);
- settleBtn.disabled=cardBusy||!n||n>100||!!p||mixedWithCard||(own&&cardEnabled&&(!cardReady||cards.length>100));
+ settleBtn.disabled=!started||cardBusy||preparing||!n||n>100||!!p||mixedWithCard||(own&&cardEnabled&&(!cardReady||cards.length>100));
  settleBtn.textContent=n>100?'เลือกได้ครั้งละไม่เกิน 100 บิล':n?'เคลียร์ '+n+' บิล':'เคลียร์บิลที่เลือก';
  const totals=document.querySelector('#cardOffsetTotals');
- totals.hidden=!p&&!mixedWithCard&&!(n&&own&&cardEnabled&&!cardReady)&&!(n&&own&&cards.length>100);
- totals.textContent=p?'มีคำขอเคลียร์ยอดรอยืนยัน':mixedWithCard?'เลือกเฉพาะบิลของบัญชีนี้เพื่อหักบัตร หรือเอาติ๊กยอดบัตรออกถ้าไม่ต้องการหักรอบนี้':!cardReady?(cardFailed?'โหลดยอดบัตรไม่สำเร็จ กรุณากดโหลดใหม่ก่อนเคลียร์':'กำลังตรวจยอดบัตรเครดิต…'):'เลือกยอดบัตรได้ไม่เกิน 100 รายการต่อครั้ง';
+ totals.hidden=!preparing&&!p&&!mixedWithCard&&!(n&&own&&cardEnabled&&!cardReady)&&!(n&&own&&cards.length>100);
+ totals.textContent=preparing?'กำลังตรวจยอดบัตรเครดิตล่าสุด…':p?'มีคำขอเคลียร์ยอดรอยืนยัน':mixedWithCard?'เลือกเฉพาะบิลของบัญชีนี้เพื่อหักบัตร หรือเอาติ๊กยอดบัตรออกถ้าไม่ต้องการหักรอบนี้':!cardReady?(cardFailed?'โหลดยอดบัตรไม่สำเร็จ กรุณากดโหลดใหม่ก่อนเคลียร์':'กำลังตรวจยอดบัตรเครดิต…'):'เลือกยอดบัตรได้ไม่เกิน 100 รายการต่อครั้ง';
  const retry=document.querySelector('#retryCardSettlement');retry.hidden=!p;retry.disabled=cardBusy;
 }
 function toggleAll(){const boxes=[...document.querySelectorAll('#list input:not(:disabled)')].slice(0,100);const all=boxes.length&&boxes.every(x=>x.checked);boxes.forEach(x=>x.checked=!all);updateButton()}
-function settleSelected(){
- const dialog=document.querySelector('#settlementDialog');if(cardBusy||dialog.open)return;
- const pending=pendingCard(),ids=pending?[...pending.payment_ids,...(pending.household_claims||[]).map(x=>'home:'+x.id)]:selected(),pickedCards=cardSelection();
+const selectionKey=ids=>[...ids].sort().join(',');
+function cardQuoteKey(cards){return cardRows.filter(r=>cards.includes(r.id)).map(r=>r.id+':'+cents(r.remaining)).sort().join(',');}
+async function settleSelected(){
+ const dialog=document.querySelector('#settlementDialog');if(!started||cardBusy||preparing||dialog.open)return;
+ const pending=pendingCard(),ids=pending?[...pending.payment_ids,...(pending.household_claims||[]).map(x=>'home:'+x.id)]:selected();
+ if(!pending&&settleBtn.disabled)return;
  const {own}=calcOffset(ids,[]);
+ if(!pending&&cardEnabled&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true)){
+  preparing=true;updateButton();
+  try{await loadCardChoices();}
+  finally{preparing=false;updateButton();}
+  if(!cardReady||settleBtn.disabled||selectionKey(ids)!==selectionKey(selected())||!document.querySelector('#reimbursementHistory').hidden)return;
+ }
+ const pickedCards=cardSelection();
  const cards=pending?.card_ids||(own?pickedCards:[]);
  const gross=pending?.gross??((cents(pending?.shop_gross)+cents(pending?.household_gross))/100);
  const amounts=pending?{gross,offset:pending.offset,net:(cents(gross)-cents(pending.offset))/100}:calcOffset(ids,cards);
@@ -185,11 +203,13 @@ function settleSelected(){
  if(!pending&&amounts.offset<=0)cards.length=0;
  const picked=new Map(rows.filter(row=>ids.includes(row.id)).map(row=>[row.id,cents(row.total_amount)]));
  const homes=householdRows.filter(r=>ids.includes(r.id));
- review={ids,cards,amounts,pending,picked,homes};
+ const checkCard=cardEnabled&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true);
+ review={ids,cards,amounts,pending,picked,homes,checkCard,quoteKey:cardQuoteKey(pickedCards)};
  openSettlementReview(amounts,pending?'ตรวจผลการเคลียร์ยอดเดิม':'ยืนยันเคลียร์ยอดเบิก',ids.length+' บิล',
   pending?'ตรวจคำขอเดิม ระบบจะไม่หักยอดซ้ำ':
   (!own&&ids.some(id=>!id.startsWith('home:'))&&pickedCards.length?'ไม่หักบัตรกับบิลของบัญชีอื่น · ':
-   homes.length&&pickedCards.length?'ยอดบัตรไม่หักจากรายการบ้าน · ':'')+
+   homes.length&&pickedCards.length?'ยอดบัตรไม่หักจากรายการบ้าน · ':
+   own&&cardRows.some(r=>Number(r.remaining)>0)&&!pickedCards.length?'ไม่ได้เลือกยอดบัตรสำหรับรอบนี้ · ':'')+
   'กดยืนยันเมื่อชำระยอดสุทธิแล้ว ระบบไม่โอนเงินให้',pending?'ตรวจผล':'ยืนยันเคลียร์ยอด');
 }
 function openSettlementReview(amounts,title,detail,notice,label){
@@ -203,12 +223,22 @@ function openSettlementReview(amounts,title,detail,notice,label){
 }
 async function confirmSettlement(){
  if(cardBusy||!review)return;
- const {ids,cards,amounts,pending,picked,homes}=review;
+ const {ids,cards,amounts,pending,picked,homes,checkCard,quoteKey}=review;
  const dialog=document.querySelector('#settlementDialog'),confirmButton=document.querySelector('#confirmSettlement');
  const cancel=document.querySelector('#cancelSettlement'),error=document.querySelector('#settlementError');
  let request=pending,changed=false,accepted=false;
  cardBusy=true;updateButton();confirmButton.disabled=cancel.disabled=true;error.hidden=true;
  try{
+  if(!request&&checkCard){
+   await loadCardChoices();
+   if(!cardReady)throw Error('ตรวจยอดบัตรล่าสุดไม่สำเร็จ ยังไม่ได้เคลียร์ยอด กรุณาลองใหม่');
+   if(cardQuoteKey(cardSelection())!==quoteKey){
+    dialog.close();
+    const status=document.querySelector('#settlementStatus');status.classList.add('error');status.hidden=false;
+    status.textContent='ยอดบัตรเปลี่ยนแล้ว กรุณาเปิดตรวจยอดอีกครั้งก่อนเคลียร์';
+    return;
+   }
+  }
   if(!request&&(cards.length||homes.length)){
    const next=homes.length?{request_id:crypto.randomUUID(),payment_ids:ids.filter(id=>!id.startsWith('home:')),card_ids:cards,
     household_claims:homes.map(row=>({id:row.household_id,expected_revision:row.revision})),
@@ -228,7 +258,7 @@ async function confirmSettlement(){
    result=await bounded(api('reimbursementsSettle',{ids}));
   }
   if(result?.status!=='success')throw Error('ฐานกลางยังไม่ยืนยัน');
-  accepted=true;
+  accepted=true;cardChoices.clear();
   if(request)localStorage.removeItem(requestStorageKey(request));
   dialog.close();await load();
   const status=document.querySelector('#settlementStatus');status.classList.remove('error');status.hidden=false;
