@@ -20,6 +20,13 @@
 .settlement-totals dt{min-width:0}.settlement-totals dd{margin:0;white-space:nowrap;font-weight:750}
 .settlement-totals .net{border-radius:10px;background:var(--soft);padding:12px 10px;margin-top:4px}
 .settlement-totals .net dd{font-size:21px;color:var(--green)}
+#settlementCardDetails{margin:8px 0 12px;font-size:14px}
+#settlementCardDetails summary{cursor:pointer;color:var(--green);padding:7px 0;min-height:40px}
+#settlementCardLines{list-style:none;margin:0;padding:0}
+#settlementCardLines li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+#settlementCardLines span{min-width:0;overflow-wrap:anywhere}
+#settlementCardLines small{display:block;color:var(--muted)}
+#settlementCardLines strong{white-space:nowrap}
 .settlement-actions{display:flex;justify-content:flex-end;gap:8px}.settlement-actions .select-all{min-height:46px}
 #settlementNotice{color:var(--muted);font-size:13px}#settlementError,#settlementStatus{font-size:14px}
 #settlementStatus{margin:8px 0}#settlementStatus:not(.error){color:var(--green)}
@@ -37,6 +44,7 @@
   <div><dt>หักยอดใช้บัตรเครดิต</dt><dd id="settlementOffset"></dd></div>
   <div class="net"><dt>ยอดสุทธิที่ต้องจ่าย</dt><dd id="settlementNet"></dd></div>
  </dl>
+ <details id="settlementCardDetails" hidden><summary id="settlementCardSummary">ดูรายการบัตรที่หัก</summary><ul id="settlementCardLines"></ul></details>
  <p id="settlementNotice">กดยืนยันเมื่อชำระยอดสุทธิแล้ว ระบบไม่โอนเงินให้</p>
  <p id="settlementError" class="error" role="alert" hidden></p>
  <div class="settlement-actions"><button id="cancelSettlement" class="select-all" type="button">กลับไปตรวจ</button><button id="confirmSettlement" class="settle" type="button">ยืนยันเคลียร์ยอด</button></div>
@@ -171,6 +179,27 @@ function calcOffset(ids,cards){
  return {gross:gross/100,shopGross:shopGross/100,homeGross:homeGross/100,offset:offset/100,net:(gross-offset)/100,
   own:picked.length>0&&picked.every(r=>r.own_claim===true)};
 }
+function cardAllocations(cards,offset){
+ let left=cents(offset);const allocated=[];
+ for(const row of cardRows.filter(r=>cards.includes(r.id)).sort((a,b)=>a.purchase_date.localeCompare(b.purchase_date)||a.id.localeCompare(b.id))){
+  if(left<=0)break;
+  const use=Math.min(left,cents(row.remaining));
+  if(use<=0)continue;
+  allocated.push({...row,use:use/100});left-=use;
+ }
+ return allocated;
+}
+function showCardAllocations(allocations){
+ const details=document.querySelector('#settlementCardDetails'),list=document.querySelector('#settlementCardLines');
+ details.hidden=!allocations.length;details.open=false;
+ document.querySelector('#settlementCardSummary').textContent='ดูรายการบัตรที่หัก · '+allocations.length+' รายการ';
+ list.replaceChildren(...allocations.map(row=>{
+  const li=document.createElement('li'),label=document.createElement('span'),date=document.createElement('small'),amount=document.createElement('strong');
+  label.textContent=row.description;date.textContent=dateText(row.purchase_date);
+  if(cents(row.use)<cents(row.remaining))date.textContent+=' · หักบางส่วนจาก ฿'+money(row.remaining);
+  label.append(date);amount.textContent='฿'+money(row.use);li.append(label,amount);return li;
+ }));
+}
 function updateButton(){
  const ids=selected(),n=ids.length,cards=cardSelection(),p=pendingCard(),{own}=calcOffset(ids,cards);
  const mixedWithCard=!own&&cards.length>0&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true);
@@ -205,6 +234,7 @@ async function settleSelected(){
  const homes=householdRows.filter(r=>ids.includes(r.id));
  const checkCard=cardEnabled&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true);
  review={ids,cards,amounts,pending,picked,homes,checkCard,quoteKey:cardQuoteKey(pickedCards)};
+ showCardAllocations(pending?[]:cardAllocations(cards,amounts.offset));
  openSettlementReview(amounts,pending?'ตรวจผลการเคลียร์ยอดเดิม':'ยืนยันเคลียร์ยอดเบิก',ids.length+' บิล',
   pending?'ตรวจคำขอเดิม ระบบจะไม่หักยอดซ้ำ':
   (!own&&ids.some(id=>!id.startsWith('home:'))&&pickedCards.length?'ไม่หักบัตรกับบิลของบัญชีอื่น · ':
