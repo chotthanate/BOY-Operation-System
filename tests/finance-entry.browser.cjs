@@ -10,6 +10,14 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
  purchase.item_units.push({item_id:'orange',unit_id:'kg',purchase:true,conversion:1},{item_id:'cup',unit_id:'kg',purchase:true,conversion:1});
  purchase.items.push({id:'mapped-exp',expense_item_id:'mapped-exp',code:'EXP-MAPPED',name:'ขนมปังยี่ห้อทดสอบ',category_id:'cat',subcategory_id:'sub',is_physical:true,requires_quantity:false,requires_unit:false,purchased_item_id:'brand',purchase_base_unit_id:'kg',stock_target_item_id:'pool',stock_target_name:'ขนมปังรวม',purchase_unit_id:'pack'});
  purchase.items.push({id:'duplicate-a',code:'ITEM-DUP-A',name:'ชื่อซ้ำ',category_id:'cat',is_physical:true,base_unit_id:'kg'},{id:'duplicate-b',code:'ITEM-DUP-B',name:'ชื่อซ้ำ',category_id:'cat',is_physical:true,base_unit_id:'kg'});
+ if(branch==='GRILL'){
+  purchase.categories.push({id:'beef',name:'เนื้อวัว',parent_id:'cat',category_type:'item'});
+  purchase.items.push(
+   {id:'ribeye',code:'ITEM-0327',name:'ริบอาย',category_id:'cat',subcategory_id:'beef',is_physical:true,purchase_unit_id:'pack',stock_target_item_id:'ribeye',stock_target_name:'ริบอาย'},
+   {id:'original',code:'ITEM-0331',name:'เนื้อโคขุน รสต้นตำรับ',legacy_name:'ต้นตำหรับ',category_id:'cat',subcategory_id:'beef',is_physical:true,purchase_unit_id:'kg'}
+  );
+  purchase.item_units.push({item_id:'ribeye',unit_id:'pack',purchase:true,conversion:50},{item_id:'original',unit_id:'kg',purchase:true,conversion:1});
+ }
  purchase.units.push({id:'pack',name:'แพ็ค'});purchase.item_units.push({item_id:'brand',unit_id:'pack',purchase:true,conversion:6});
  const page=await browser.newPage({viewport:{width,height:900},isMobile:width===390,hasTouch:width===390}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  if(sharedBackend)await page.exposeFunction('__sharedRpc',sharedBackend);
@@ -76,6 +84,23 @@ async function fill(page,index=0){
  assert.equal(await row.locator('[data-field="supplier_name"]').inputValue(),'ผู้ขายเดียว');assert.equal(await row.locator('[data-field="subcategory_id"]').inputValue(),'sub');
 }
 (async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE});try{
+ {
+  const {page,errors}=await setup(browser,'GRILL',390);
+  const product=page.locator('[data-product]');
+  await product.fill('ต้นตำหรับ');await page.getByRole('option').filter({hasText:'ITEM-0331'}).tap();
+  assert.equal(await product.inputValue(),'เนื้อโคขุน รสต้นตำรับ');
+  assert.equal(await page.locator('[data-field="subcategory_id"]').inputValue(),'beef');
+  await product.fill('ริบอาย');await page.getByRole('option').filter({hasText:'ITEM-0327'}).tap();
+  await page.locator('[data-field="quantity"]').fill('3');await page.locator('[data-field="line_total"]').fill('1500');
+  await page.locator('[data-field="receiving_mode"]').selectOption('delivery');
+  await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();
+  await page.waitForFunction(()=>__saved.length===1);
+  const {item_id,subcategory_id,unit_id,quantity,receiving_mode}=await page.evaluate(()=>__saved[0].lines[0]);
+  assert.deepEqual({item_id,subcategory_id,unit_id,quantity,receiving_mode},{item_id:'ribeye',subcategory_id:'beef',unit_id:'pack',quantity:3,receiving_mode:'delivery'});
+  assert.equal(await page.evaluate(()=>__calls.filter(x=>x.name==='get_daily_catalog').length),1);
+  assert.deepEqual(errors,[]);await page.close();
+  console.log('GRILL 390: previous name, ribeye and linked delivery passed');
+ }
  {
   const {page,errors}=await setup(browser,'TAWANA',390);
   const sel=k=>page.locator('[data-field="'+k+'"]').first(), choice=page.locator('#purchaseUnitChoice');

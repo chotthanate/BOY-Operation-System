@@ -264,9 +264,27 @@
   select.onchange=()=>change(select.value);return node('label',{},[node('span',{text:label}),select]);
  }
  const normalized=value=>String(value||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('th');
+ const productLabels=product=>[product.name,product.legacy_name,product.option,product.code];
  function exactProducts(value){
   const name=normalized(value);
-  return name?state.catalog.items.filter(x=>normalized(x.option)===name||normalized(x.name)===name):[];
+  return name?state.catalog.items.filter(x=>productLabels(x).some(label=>normalized(label)===name)):[];
+ }
+ function productChoices(value){
+  const query=normalized(value);if(!query)return state.catalog.items;
+  const tokens=s=>s.split(/[\s()[\]·]+/u).filter(Boolean);
+  const words=tokens(query);if(!words.length)return [];
+  const compact=words.join('');
+  return state.catalog.items.map(product=>{
+   let rank=Infinity;
+   for(const label of productLabels(product)){
+    const text=normalized(label),joined=tokens(text).join('');
+    if(text===query)rank=Math.min(rank,0);
+    else if(text.startsWith(query)||joined.startsWith(compact))rank=Math.min(rank,1);
+    else if(text.includes(query)||joined.includes(compact))rank=Math.min(rank,2);
+    else if(words.every(word=>joined.includes(word)))rank=Math.min(rank,3);
+   }
+   return {product,rank};
+  }).filter(hit=>hit.rank<Infinity).sort((a,b)=>a.rank-b.rank).map(hit=>hit.product);
  }
  function productCategories(product){
   const categories=state.catalog.categories||[],byId=id=>categories.find(c=>c.id===id);
@@ -358,13 +376,14 @@
  }
  function renderProductChoices(picker,row,value){
   const list=picker.querySelector('.entry-product-choices');list.replaceChildren();list.hidden=false;
-  const query=normalized(value),matches=state.catalog.items.filter(x=>!query||normalized(x.name+' '+x.code).includes(query));
+  const matches=productChoices(value);
   matches.slice(0,20).forEach(product=>{
    const choice=button('','entry-product-choice',()=>selectProduct(row,product.name,product));choice.setAttribute('role','option');
    choice.append(node('strong',{text:product.name}),node('small',{text:[product.code,product.stock_target_name?'เข้าสต็อก '+product.stock_target_name:product.expense_item_id?'ค่าใช้จ่าย':'สินค้า'].join(' · ')}));list.append(choice);
   });
   if(!matches.length)list.hidden=true;
   if(matches.length>20)list.append(node('small',{text:'พิมพ์เพิ่มเพื่อค้นหารายการอื่น'}));
+  return matches.length;
  }
  function render(){
   const list=$('#entryLines');list.replaceChildren();const c=state.catalog;if(!c)return;
@@ -389,7 +408,7 @@
     body.append(field('รายการเงินลงทุน','input',row.description,{'data-field':'description',placeholder:'เช่น ค่าเดินสายไฟ'},v=>{row.description=v;row.item_id=null;row.expense_item_id=null;row.custom_expense=false;row.category_id='';row.subcategory_id='';changed();}));
    }else{
    const picker=node('div',{class:'entry-product-picker'});
-   const textStatus=value=>!value.trim()?'':exactProducts(value).length?'เลือกสินค้าจากรายการแนะนำ':'รายจ่ายทั่วไป · ไม่เพิ่มสต็อก';
+   const textStatus=(value,count)=>!value.trim()?'':(count??productChoices(value).length)?'เลือกสินค้าจากรายการแนะนำ':'รายจ่ายทั่วไป · ไม่เพิ่มสต็อก';
    const product=field('รายการสินค้า / ค่าใช้จ่าย','input',row.description,{autocomplete:'off','data-product':'true',placeholder:'พิมพ์ชื่อหรือค้นหาสินค้า','aria-autocomplete':'list'},value=>{
     const wasLinked=!!(row.item_id||row.expense_item_id), matches=exactProducts(value);
     row.description=value;row.item_id=null;row.expense_item_id=null;row.custom_expense=!!value.trim()&&!matches.length;row.receiving_mode='immediate';
@@ -400,8 +419,8 @@
      if(unit){unit.replaceChildren(node('option',{value:'',text:'เลือก'}),...c.units.map(u=>node('option',{value:u.id,text:u.name})));body.querySelector('[data-unit-hint]').hidden=true;}
      const addUnit=body.querySelector('.purchase-unit-shortcut');if(addUnit)addUnit.hidden=true;
     }
-    changed();renderProductChoices(picker,row,value);
-    picker.querySelector('.entry-product-status').textContent=textStatus(value);
+    changed();
+    picker.querySelector('.entry-product-status').textContent=textStatus(value,renderProductChoices(picker,row,value));
     const receiving=body.querySelector('[data-field="receiving_mode"]');if(receiving){receiving.value='immediate';receiving.disabled=true;body.querySelector('[data-receiving-hint]').hidden=false;}
    });
    product.className='entry-item-field';const input=product.querySelector('input'),choices=node('div',{class:'entry-product-choices',role:'listbox',hidden:true});
@@ -413,7 +432,7 @@
    input.onchange=e=>{if(!picker.choosing&&!row.item_id&&!row.expense_item_id&&exactProducts(e.target.value).length===1)selectProduct(row,e.target.value);};
    picker.addEventListener('focusout',e=>{if(!picker.choosing&&!picker.contains(e.relatedTarget))choices.hidden=true;});
    input.onkeydown=e=>{if(e.key==='Escape')choices.hidden=true;};
-   const status=source?(source.stock_target_name?'เข้าสต็อก: '+source.stock_target_name:req.physical?'ผูกสินค้าแล้ว':'รายการค่าใช้จ่าย'):row.custom_expense&&!row.item_id&&!row.expense_item_id?'รายจ่ายทั่วไป · ไม่เพิ่มสต็อก':textStatus(row.description);
+   const status=source?(source.stock_target_name?'เข้าสต็อก: '+source.stock_target_name:req.physical?'ผูกสินค้าแล้ว':'รายการค่าใช้จ่าย'):textStatus(row.description);
    picker.append(product,choices,node('small',{class:'entry-product-status',text:status}));body.append(picker);
    }
    const grid=node('div',{class:'entry-fields'});
@@ -477,7 +496,7 @@
    if(!x.description.trim()||!(Number(x.line_total)>0))throw invalidLine(x,'กรอกชื่อรายการและยอดเงินให้ครบ: '+(x.description||'รายการที่ยังไม่ระบุชื่อ'),'line_total');
    const req=requirements(x),source=req.product;
    if(!x.is_investment&&x.receiving_mode==='delivery'&&!req.physical)throw invalidLine(x,'เลือกรายการสินค้าที่รับได้ก่อนตั้งรอจัดส่ง: '+x.description,'description');
-   if(!x.is_investment&&!source&&(x.item_id||x.expense_item_id||(!x.custom_expense&&exactProducts(x.description).length)))
+   if(!x.is_investment&&!source&&(x.item_id||x.expense_item_id||exactProducts(x.description).length))
     throw invalidLine(x,'เลือกสินค้าจากรายการแนะนำ: '+x.description,'description');
    if(!x.is_investment&&!state.catalog.categories.some(c=>c.id===x.category_id&&!c.parent_id))throw invalidLine(x,'เลือกประเภทหลัก: '+x.description,'category_id');
    if(!x.is_investment&&x.subcategory_id&&!state.catalog.categories.some(c=>c.id===x.subcategory_id&&c.parent_id===x.category_id))throw invalidLine(x,'เลือกประเภทย่อยให้ตรงกับประเภทหลัก: '+x.description,'subcategory_id');

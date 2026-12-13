@@ -27,7 +27,7 @@ function purchaseHelpers(items,categories=[]){
  const source=read('assets/js/finance-entry.js'),context={state:{catalog:{items,categories,item_units:[],item_suppliers:[],suppliers:[]}},notice:()=>{},changed:()=>{},render:()=>{},window:{BOY_EXPENSE_APP:{onlySupplier:()=>''}}};
  vm.runInNewContext(source.slice(source.indexOf(' const normalized='),source.indexOf(' let unitTarget;'))+
   source.slice(source.indexOf(' function selectProduct('),source.indexOf(' function renderProductChoices('))+
-  ';globalThis.helpers={requirements,selectProduct,normalized,productCategories};',context);
+  ';globalThis.helpers={requirements,selectProduct,normalized,productCategories,productChoices,exactProducts};',context);
  return context.helpers;
 }
 test('quantity is available before selection and required for products despite old false flags',()=>{
@@ -50,6 +50,23 @@ test('category autofill follows subcategory UUID parent, never stale names or ar
  api.selectProduct(row,'ส้ม',product);assert.equal(row.category_id,'raw');assert.equal(row.subcategory_id,'fruit');
  assert.equal(api.productCategories({category_id:'fruit'}).category_id,'raw');
  assert.equal(api.productCategories({category_id:'missing',main:'บรรจุภัณฑ์'}).category_id,'');
+});
+test('product search finds central legacy labels and loose words but only auto-selects exact unique identities',()=>{
+ const items=[
+  {id:'ribeye',code:'ITEM-0327',name:'ริบอาย'},
+  {id:'original',code:'ITEM-0331',name:'เนื้อโคขุน (รสต้นตำรับ)',legacy_name:'ต้นตำหรับ'},
+  {id:'bags',code:'ITEM-0318',name:'ถุง 5x8 นิ้ว'},
+ ];
+ const api=purchaseHelpers(items);
+ for(const [query,id] of [['ริบอาย','ribeye'],['ต้นตำหรับ','original'],['เนื้อโคขุนรสต้นตำรับ','original'],['ต้นตำรับ โคขุน','original'],['item-0331','original'],['ถุง5x8','bags']]){
+  assert.equal(api.productChoices(query)[0]?.id,id,query);
+ }
+ assert.equal(api.exactProducts('ต้นตำรับ โคขุน').length,0,'loose results must be selected explicitly');
+ assert.equal(api.exactProducts('ริบอาย ต้นตำหรับ').length,0,'distinct products must not combine into one identity');
+ const row={};api.selectProduct(row,'ต้นตำหรับ');assert.equal(row.item_id,'original');
+ items.push({id:'other',name:'ต้นตำหรับ'});
+ assert.equal(api.exactProducts('ต้นตำหรับ').length,2);
+ const ambiguous={};api.selectProduct(ambiguous,'ต้นตำหรับ');assert.equal(ambiguous.item_id,undefined);
 });
 function draftHelpers(){
  const source=read('assets/js/finance-entry.js'),context={};
