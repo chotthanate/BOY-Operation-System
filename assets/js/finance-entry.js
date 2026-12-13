@@ -21,7 +21,7 @@
  const dayDraftKey=date=>key('draft:'+date);
  const readPending=(date=state.entryDay)=>{const legacy=read(key('pending'));return read(key('pending:'+date))||(legacy?.date===date?legacy:null);};
  const pendingKey=(date=state.entryDay)=>read(key('pending'))?.date===date?key('pending'):key('pending:'+date);
- function localSave(){if(!state.session||!state.draftLoaded)return;write(dayDraftKey(state.entryDay),{revision:state.revision,data:snapshot(),dirty:state.dirty});}
+ function localSave(){if(!state.session||!state.draftLoaded)return;write(dayDraftKey(state.entryDay),{revision:state.revision,data:snapshot(),dirty:state.dirty,...(state.reviewOnly?{reviewOnly:true}:{})});}
  function localDays(){
   const prefix=key('draft:'), out=[];
   for(const k of Object.keys(localStorage)){
@@ -53,11 +53,16 @@
    if(state.busy||state.switching)return notice('รอให้ระบบทำงานเสร็จก่อนเปิดร่างสำรอง');
    if(!confirm('เก็บสำเนาร่างปัจจุบัน แล้วเปิดร่างสำรองนี้หรือไม่?'))return;
    void (async()=>{await switchExpenseDay(b.data.date);if(state.entryDay!==b.data.date||readPending())return;
-    backup(snapshot());useDraft(b.data,true);state.dirty=true;localSave();render();notice('เปิดสำเนาในเครื่องแล้ว กรุณาตรวจรายการก่อนส่ง');
+    backup(snapshot());useDraft(b.data,true);state.dirty=true;state.reviewOnly=true;localSave();render();notice('เปิดสำเนาในเครื่องแล้ว กรุณาตรวจประวัติก่อนส่ง');
    })().catch(showError);
   })));
  }
- function backup(data){if(!hasExpenseEntries(data))return;const rows=read(key('backups'),[]);rows.push({at:new Date().toISOString(),data:JSON.parse(JSON.stringify(data))});write(key('backups'),rows);backups();}
+ function backup(...drafts){
+  const rows=read(key('backups'),[]);
+  for(const data of drafts)if(hasExpenseEntries(data)&&!rows.some(b=>comparableDraft(b.data)===comparableDraft(data)))
+   rows.push({at:new Date().toISOString(),data:JSON.parse(JSON.stringify(data))});
+  write(key('backups'),rows);backups();
+ }
  function hasExpenseEntries(data){
   // Partial input is still a draft; UI-only state and a blank card are not.
   return (data.lines||[]).some(row=>['description','quantity','purchase_price','line_total','supplier_name','note','item_id','expense_item_id','category_id','subcategory_id','unit_id','project_name','investment_category'].some(k=>String(row[k]??'').trim()!=='')||row.is_investment||row.payment_method&&row.payment_method!=='cash'||row.receiving_mode&&row.receiving_mode!=='immediate');
@@ -68,7 +73,7 @@
   if(!state.session||!state.catalog)return;
   const current=today();if(state.observedDay===current)return;
   // Do not consume the day change while an exact request or conflict is open.
-  if(state.busy||state.switching||state.conflict||readPending()||$('#entryReview').open||$('#purchaseUnitDialog').open)return;
+  if(state.busy||state.switching||state.conflict||readPending()||$('#entryReview').open||$('#draftCompare').open||$('#purchaseUnitDialog').open)return;
   state.observedDay=current;
   if(hasExpenseEntries(snapshot()))return;
   void switchExpenseDay(current);
@@ -116,19 +121,23 @@
  });
  async function saveDraft(){
   state.save=state.save.catch(()=>{}).then(async()=>{
+   if($('#draftCompare').open||state.reviewOnly)return;
    if(state.conflict)throw Error('ร่างถูกแก้จากอีกเครื่อง กรุณาตรวจเทียบก่อนส่ง');
    if(!state.dirty||readPending())return;
    const data=JSON.parse(JSON.stringify(snapshot()));
    $('#draftState').textContent='กำลังซิงค์ร่าง…';
    const result=await rpc('save_finance_entry_day_draft',{payload:{...dateArgs(data.date),expected_revision:state.revision,data}});
-   state.revision=result.revision;
+   state.revision=result.revision;state.reviewOnly=false;
    state.dirty=JSON.stringify(data)!==JSON.stringify(snapshot());localSave();
    if(hasExpenseEntries(data))state.cloudDates.add(data.date);else state.cloudDates.delete(data.date);
    $('#draftState').textContent=state.dirty?'เก็บในเครื่องแล้ว':'ร่างตรงกับฐานกลาง';
   });return state.save;
  }
  function showError(error){
-  if(/อีกเครื่อง/.test(error.message)){state.conflict=true;$('#recoveryPanel').hidden=false;}
+  if(/ร่างถูกแก้จากอีกเครื่อง|ตรวจเทียบร่าง/.test(error.message)){
+   state.conflict=true;$('#recoveryPanel').hidden=false;
+   if($('#entryReview').open){$('#entryReview').close();$('#compareDrafts').focus();}
+  }
   $('#draftState').textContent=state.conflict?'รอตรวจเทียบ':'ร่างอยู่ในเครื่อง';
   notice(error.message||'เชื่อมต่อไม่สำเร็จ ข้อมูลยังอยู่ในเครื่อง');
   if(error.lineId){
@@ -137,15 +146,17 @@
    }
   }
  }
- const comparableDraft=data=>JSON.stringify({date:data.date||'',lines:(data.lines||[]).filter(x=>hasExpenseEntries({lines:[x]})).map(({expanded,legacy_original,...row})=>row)});
+ const canonicalDraftValue=value=>Array.isArray(value)?value.map(canonicalDraftValue):value&&typeof value==='object'?
+  Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonicalDraftValue(value[k])])):value;
+ const comparableDraft=data=>JSON.stringify({date:data.date||'',lines:(data.lines||[]).filter(x=>hasExpenseEntries({lines:[x]})).map(({expanded,legacy_original,...row})=>canonicalDraftValue(row))});
  function acceptWorkspace(remote,date=state.entryDay){
-  state.revision=remote.revision;useDraft({...remote.data,date},true);state.dirty=false;state.conflict=false;$('#recoveryPanel').hidden=true;localSave();render();$('#draftState').textContent='ร่างตรงกับฐานกลาง';
+  state.revision=remote.revision;useDraft({...remote.data,date},true);state.dirty=false;state.reviewOnly=false;state.conflict=false;$('#recoveryPanel').hidden=true;localSave();render();$('#draftState').textContent='ร่างตรงกับฐานกลาง';
  }
  function openDayWorkspace(date,workspace,local=read(dayDraftKey(date))){
-  state.revision=workspace.revision;state.dirty=false;state.conflict=false;
+  state.revision=workspace.revision;state.dirty=false;state.reviewOnly=false;state.conflict=false;
   let data=workspace.data;
   if(local?.dirty&&comparableDraft(local.data)!==comparableDraft({...workspace.data,date})){
-   data=local.data;state.dirty=true;state.conflict=local.revision!==workspace.revision;
+   data=local.data;state.dirty=true;state.reviewOnly=!!local.reviewOnly;state.conflict=local.revision!==workspace.revision;
    if(state.conflict)state.revision=local.revision;
   }
   const pending=readPending(date);
@@ -155,7 +166,7 @@
   $('#draftState').textContent=state.conflict?'รอตรวจเทียบ':state.dirty?'ร่างในเครื่อง':'พร้อมบันทึก';
  }
  async function switchExpenseDay(date){
-  if(!state.draftLoaded||!isDate(date)||state.busy||state.switching||$('#entryReview').open){
+  if(!state.draftLoaded||!isDate(date)||state.busy||state.switching||$('#entryReview').open||$('#draftCompare').open){
    $('#entryDate').value=state.entryDay||today();return;
   }
   if(date===state.entryDay){void loadPostingDay(true);return;}
@@ -167,7 +178,7 @@
    await state.save.catch(()=>{});
    // A different date can be opened even if the current one is offline or
    // awaiting a retry. Keep its exact local copy and revision first.
-   if(state.dirty&&!state.conflict&&!readPending()&&navigator.onLine){
+   if(state.dirty&&!state.conflict&&!state.reviewOnly&&!readPending()&&navigator.onLine){
     const data=JSON.parse(JSON.stringify(snapshot())), revision=state.revision;
     const background=rpc('save_finance_entry_day_draft',{payload:{...dateArgs(data.date),expected_revision:revision,data}}).then(result=>{
      if(JSON.stringify(read(dayDraftKey(data.date))?.data)!==JSON.stringify(data))return;
@@ -183,7 +194,7 @@
    notice('');
    const workspace=await request.catch(()=>null);
    openDayWorkspace(date,workspace||{revision:local?.revision??0,data:local?.data||{}},workspace?local:null);
-   if(!workspace){state.dirty=!!local?.dirty;localSave();notice('ยังเชื่อมต่อร่างฐานกลางไม่ได้ · แสดงร่างในเครื่อง');}
+   if(!workspace){state.dirty=!!local?.dirty;state.reviewOnly=!!local?.reviewOnly;localSave();notice('ยังเชื่อมต่อร่างฐานกลางไม่ได้ · แสดงร่างในเครื่อง');}
    else if(hasExpenseEntries(workspace.data))state.cloudDates.add(date);else state.cloudDates.delete(date);
    void loadPostingDay();
   }catch(e){showError(e);}
@@ -191,7 +202,7 @@
  }
  function refreshDraft(force=false){
   if(state.refreshing)return state.refreshing;
-  if(!state.session||!state.catalog||state.busy||state.switching||state.conflict||readPending()||document.hidden||$('#entryReview').open||$('#supplierDialog').open||$('#purchaseUnitDialog').open)return Promise.resolve();
+  if(!state.session||!state.catalog||state.busy||state.switching||state.conflict||readPending()||document.hidden||$('#entryReview').open||$('#draftCompare').open||$('#supplierDialog').open||$('#purchaseUnitDialog').open)return Promise.resolve();
   if(!force&&Date.now()-(state.lastDraftCheck||0)<5000)return Promise.resolve();
   state.lastDraftCheck=Date.now();const revision=state.revision,date=state.entryDay;
   state.refreshing=(async()=>{
@@ -199,9 +210,9 @@
    if(version.revision===state.revision)return;
    const remote=await rpc('get_finance_entry_workspace',dateArgs(date));
    // A read started before typing/saving must never overwrite that newer work.
-   if(state.busy||state.switching||state.entryDay!==date||readPending()||state.revision!==revision)return;
+   if(state.busy||state.switching||state.entryDay!==date||readPending()||$('#draftCompare').open||state.revision!==revision)return;
    if(state.dirty){
-    if(comparableDraft(snapshot())===comparableDraft({...remote.data,date})){state.revision=remote.revision;state.dirty=false;localSave();$('#draftState').textContent='ร่างตรงกับฐานกลาง';return;}
+    if(comparableDraft(snapshot())===comparableDraft({...remote.data,date})){state.revision=remote.revision;state.dirty=false;state.reviewOnly=false;localSave();$('#draftState').textContent='ร่างตรงกับฐานกลาง';return;}
     state.conflict=true;$('#recoveryPanel').hidden=false;$('#draftState').textContent='รอตรวจเทียบ';return notice('มีร่างใหม่จากอีกเครื่อง ร่างที่แก้อยู่ยังเก็บในเครื่อง กรุณาตรวจเทียบก่อนบันทึก');
    }
    if(document.activeElement?.matches('#entryLines input,#entryLines select,#entryLines textarea,#entryDate'))return;
@@ -210,6 +221,61 @@
  }
  function scheduleDraftCheck(){clearTimeout(state.refreshTimer);if(!document.hidden&&state.session&&state.catalog)state.refreshTimer=setTimeout(async()=>{await refreshDraft();scheduleDraftCheck();},30000);}
  function resumeDraft(){checkExpenseDay();if(!state.switching)refreshDraft();scheduleDraftCheck();}
+ let draftComparison;
+ const compareDialog=$('#draftCompare'), compareDevice=$('#useDeviceDraft'),compareCloud=$('#useCloudDraft');
+ function draftVersion(title,data){
+  const lines=(data.lines||[]).filter(row=>hasExpenseEntries({lines:[row]}));
+  const cents=lines.reduce((total,row)=>total+Math.round(Number(row.line_total||0)*100),0);
+  return node('details',{},[
+   node('summary',{text:title+' · '+lines.length+' รายการ · '+money(cents/100)+' บาท'}),
+   node('ol',{},lines.map(row=>node('li',{text:(row.description||'ยังไม่ระบุรายการ')+' · '+money(row.line_total)+' บาท'})))
+  ]);
+ }
+ function compareError(text){const el=$('#draftCompareError');el.textContent=text;el.hidden=!text;}
+ async function compareDrafts(){
+  if(state.busy||state.switching||readPending()||compareDialog.open)return;
+  const date=state.entryDay;
+  const trigger=$('#compareDrafts');
+  trigger.disabled=true;clearTimeout(state.timer);
+  try{
+   await state.save.catch(()=>{});
+   if(state.entryDay!==date||state.busy||state.switching||readPending())return;
+   localSave();
+   const local=JSON.parse(JSON.stringify(snapshot()));
+   const session={date,local,remote:null};
+   draftComparison=session;
+   $('#draftCompareDate').textContent=date;
+   compareError('กำลังโหลดร่างฐานกลาง…');
+   $('#draftCompareVersions').replaceChildren(draftVersion('เครื่องนี้',local));
+   $('#draftCompareHint').hidden=true;compareDevice.disabled=compareCloud.disabled=true;
+   compareDialog.showModal();
+   const remote=await rpc('get_finance_entry_workspace',dateArgs(date));
+   if(draftComparison!==session||!compareDialog.open)return;
+   session.remote={...remote,data:{...remote.data,date}};
+   $('#draftCompareVersions').append(draftVersion('ฐานกลาง',session.remote.data));
+   $('#draftCompareHint').hidden=false;compareError('');
+   compareCloud.disabled=false;compareDevice.disabled=!hasExpenseEntries(local);
+  }catch(error){if(compareDialog.open)compareError(error.message||'โหลดร่างฐานกลางไม่สำเร็จ');else showError(error);}
+  finally{trigger.disabled=false;}
+ }
+ function selectDraftVersion(useDevice){
+  const comparison=draftComparison;
+  if(!comparison?.remote||comparison.date!==state.entryDay||state.busy||state.switching||readPending())return;
+  try{
+   const {local,remote,date}=comparison;
+   // Keep both copies before changing the working draft. No cloud write here.
+   backup(local,remote.data);
+   if(useDevice){
+    write(dayDraftKey(date),{revision:remote.revision,data:local,dirty:true,reviewOnly:true});
+    useDraft(local,true);state.revision=remote.revision;state.dirty=true;state.reviewOnly=true;state.conflict=false;
+    $('#recoveryPanel').hidden=true;render();$('#draftState').textContent='ใช้ร่างเครื่องนี้';
+   }else acceptWorkspace(remote,date);
+   compareDialog.close();
+   notice(useDevice?'ใช้ร่างเครื่องนี้แล้ว · ตรวจรายการก่อนยืนยันบันทึก':'เปิดร่างฐานกลางแล้ว · สำเนาทั้งสองชุดอยู่ในร่างสำรอง');
+   void loadPostingDay(true);
+   if(useDevice)$('#saveExpenses').focus();
+  }catch(error){compareError(error.message||'เก็บสำเนาไม่สำเร็จ ยังไม่ได้เปลี่ยนร่าง');}
+ }
  function invalidLine(row,message,field){const error=Error(message);error.lineId=row.id;error.field=field;return error;}
  function field(label,tag,value,attrs,onChange){
   const input=node(tag,attrs);input.value=value??'';
@@ -512,14 +578,16 @@
   if(state.busy||state.switching)return;state.busy=true;clearTimeout(state.timer);$('#confirmEntrySave').disabled=true;document.body.classList.add('busy');
   $('#entryLines').inert=true;$('#entryDate').disabled=$('#addEntryLine').disabled=$('#saveExpenses').disabled=true;
   try{
-   await state.save;
    let pending=readPending();const outboxKey=pendingKey();
-   if(!pending){if(state.conflict)throw Error('ตรวจเทียบร่างจากอีกเครื่องก่อนส่ง');await saveDraft();const lines=payloadLines();if(!lines.length)throw Error('เพิ่มรายการรายจ่ายก่อนบันทึก');
+   if(!pending){if(state.conflict)throw Error('ตรวจเทียบร่างจากอีกเครื่องก่อนส่ง');const lines=payloadLines();if(!lines.length)throw Error('เพิ่มรายการรายจ่ายก่อนบันทึก');
+    // Submit the explicitly chosen device draft against the reviewed revision.
+    // Do not replace the cloud draft first if the posting later fails.
+    if(!state.reviewOnly)await saveDraft();
     pending={branch_code:branch.code,date:state.entryDay,request_id:crypto.randomUUID(),expected_revision:state.revision,lines,draft_scope:'day'};
     if(!write(outboxKey,pending))throw Error('เก็บรายการรอส่งในเครื่องไม่ได้ · ยังไม่ได้ส่งรายจ่าย');}
    const result=await rpc('record_finance_expenses',{payload:pending});
    if(result.status!=='Success')throw Error('ฐานกลางยังไม่ยืนยัน');
-   state.revision=result.draft_revision;state.dirty=false;state.conflict=false;state.lines=[line()];localSave();
+   state.revision=result.draft_revision;state.dirty=false;state.reviewOnly=false;state.conflict=false;state.lines=[line()];localSave();
    localStorage.removeItem(outboxKey);state.cloudDates.delete(pending.date);$('#recoveryPanel').hidden=true;$('#entryReview').close();
    $('#draftState').textContent='บันทึกแล้ว';notice('บันทึกรายจ่ายแล้ว '+pending.lines.length+' รายการ · '+(result.cost_update_queued&&!result.duplicate?'ต้นทุน Big C กำลังอัปเดต':'สำเนาชีตอยู่ในคิว'));state.dayCache.delete(pending.date);
    void loadPostingDay(true);
@@ -904,7 +972,7 @@
   $('#entryLines').lastElementChild?.querySelector('[data-product],input')?.focus();
  }
  $('#addEntryLine').onclick=$('#addEntryLineTop').onclick=addEntryLine;
- $('#saveExpenses').onclick=()=>{try{const pending=state.session&&readPending();const lines=pending?.lines||payloadLines();if(!lines.length)throw Error('เพิ่มรายการก่อนบันทึก');$('#entryReviewSummary').textContent=(pending?.date||state.entryDay)+' · '+lines.length+' รายการ · '+money(lines.reduce((n,x)=>n+Number(x.line_total),0))+' บาท';$('#entryReview').showModal();}catch(e){showError(e);}};
+ $('#saveExpenses').onclick=()=>{try{const pending=state.session&&readPending();if(state.conflict&&!pending){void compareDrafts();return;}const lines=pending?.lines||payloadLines();if(!lines.length)throw Error('เพิ่มรายการก่อนบันทึก');$('#entryReviewSummary').textContent=(pending?.date||state.entryDay)+' · '+lines.length+' รายการ · '+money(lines.reduce((n,x)=>n+Number(x.line_total),0))+' บาท';$('#entryReview').showModal();}catch(e){showError(e);}};
  $('#confirmEntrySave').onclick=saveExpenses;$('#cancelEntryReview').onclick=()=>$('#entryReview').close();
  $('#incomeHeading').onclick=()=>toggleIncome($('#incomeFields').hidden);$('#incomeDate').onchange=loadIncome;$('#saveIncome').onclick=saveIncome;
  for(const [id] of incomeAmounts)$('#'+id).oninput=saveIncomeDraft;
@@ -916,8 +984,12 @@
  $('#historyByMonth').onclick=()=>{if(historyMode!=='month'){$('#historyMonth').value=$('#historyDate').value.slice(0,7)||today().slice(0,7);setHistoryMode('month');}};
  $('#addDayExpense').onclick=addExpenseForDay;$('#closeHistoryIncome').onclick=()=>$('#historyIncomeDialog').close();
  $('#historyIncomeDialog').addEventListener('close',()=>{$('#incomeDate').readOnly=false;$('#incomeSlot').append($('#incomeCard'));});
- $('#useCloudDraft').onclick=async()=>{try{if(state.busy||state.switching||readPending())throw Error('ยืนยันรายการที่รอส่งก่อนเปิดร่างฐานกลาง');const date=state.entryDay,remote=await rpc('get_finance_entry_workspace',dateArgs(date));if(state.entryDay!==date||state.switching)return;backup(snapshot());acceptWorkspace(remote);notice('เปิดร่างฐานกลางแล้ว สำเนาร่างก่อนหน้ายังอยู่ด้านล่าง');}catch(e){showError(e);}};
- $('#refreshDraft').onclick=()=>refreshDraft(true);
+ $('#compareDrafts').onclick=compareDrafts;
+ $('#cancelDraftCompare').onclick=()=>compareDialog.close();
+ compareDialog.addEventListener('close',()=>{if(!compareDialog.open)draftComparison=null;});
+ compareCloud.onclick=()=>selectDraftVersion(false);
+ compareDevice.onclick=()=>selectDraftVersion(true);
+ $('#refreshDraft').onclick=()=>state.conflict?compareDrafts():refreshDraft(true);
  window.doSync=changed;window.addEventListener('pagehide',localSave);
  // Update an existing offline worker without clearing drafts or interrupting
  // the current form. This also works when the branch page was never reopened.

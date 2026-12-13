@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f3f8f5"><title>BOY Operations</title>
-<link rel="stylesheet" href="assets/css/expense-app.css?v=20261121-expense1"><link rel="stylesheet" href="assets/css/finance-entry.css?v=20261212-expense-edit"><link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261127-work1">
+<link rel="stylesheet" href="assets/css/expense-app.css?v=20261121-expense1"><link rel="stylesheet" href="assets/css/finance-entry.css?v=20261214-draft-compare"><link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261127-work1">
 <style id="boyAuthPendingStyle">html{visibility:hidden}</style></head>
 <body><div id="boyAuthFallback" role="status" style="visibility:visible;position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;background:#f3f8f5"><p>กำลังเปิดหน้า… <button onclick="location.reload()">ลองใหม่</button></p></div><script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script>
 <header class="entry-header"><strong class="entry-task-name">รายจ่าย</strong><button class="entry-branch-picker" id="branchMenu" type="button" data-expense-menu aria-haspopup="dialog" aria-controls="expenseNavigation" aria-expanded="false"><span>สาขา:</span> <strong id="branchTitle">เลือกสาขา</strong> <span aria-hidden="true">⌄</span></button></header>
@@ -46,12 +46,19 @@
    <button id="historyNext" class="entry-secondary" type="button" aria-label="วันถัดไป">›</button></div>
   <button id="addDayExpense" class="entry-primary" type="button">＋ เพิ่มรายจ่าย</button><div id="daySummary"></div><div id="dayEntries" aria-live="polite"></div>
  </section></section>
- <section id="recoveryPanel" class="entry-panel" hidden><h2>ร่างต่างจากอีกเครื่อง</h2><p>ร่างในเครื่องยังอยู่ กรุณาเลือกข้อมูลที่จะตรวจต่อ</p><button id="useCloudDraft" class="entry-secondary" type="button">เก็บสำเนาร่างนี้ แล้วเปิดร่างฐานกลาง</button></section>
+ <section id="recoveryPanel" class="entry-panel" hidden><h2>ร่างในเครื่องต่างจากฐานกลาง</h2><p>ร่างในเครื่องยังอยู่</p><button id="compareDrafts" class="entry-primary" type="button">เทียบร่างและเลือกชุดที่จะใช้</button></section>
  <details id="backupPanel" class="entry-panel" hidden><summary>ร่างสำรองในเครื่อง</summary><div id="backupList"></div></details>
 </main>
 <nav id="workNav" hidden></nav>
 <datalist id="entryProductOptions"></datalist><datalist id="entrySupplierOptions"></datalist>
 <dialog id="entryReview"><h2>ตรวจสอบรายจ่าย</h2><p id="entryReviewSummary"></p><p id="entryReviewError" class="entry-notice" role="alert" hidden></p><div class="entry-actions"><button id="cancelEntryReview" class="entry-secondary" type="button">กลับไปแก้ไข</button><button id="confirmEntrySave" class="entry-primary" type="button">ยืนยันบันทึก</button></div></dialog>
+<dialog id="draftCompare" aria-labelledby="draftCompareTitle">
+ <div class="entry-section-heading"><h2 id="draftCompareTitle">เทียบร่างรายจ่าย</h2><button id="cancelDraftCompare" class="entry-secondary" type="button" aria-label="ปิดการเทียบร่าง">×</button></div>
+ <p id="draftCompareDate"></p><p id="draftCompareError" class="entry-notice" role="alert" hidden></p>
+ <div id="draftCompareVersions"></div>
+ <p id="draftCompareHint" hidden>เลือกหนึ่งชุด แล้วตรวจประวัติของวันนั้นก่อนกดยืนยันบันทึก ระบบจะเก็บสำเนาทั้งสองชุดในเครื่องนี้</p>
+ <div class="entry-actions"><button id="useCloudDraft" class="entry-secondary" type="button" disabled>ใช้ร่างฐานกลาง</button><button id="useDeviceDraft" class="entry-primary" type="button" disabled>ใช้ร่างเครื่องนี้</button></div>
+</dialog>
 <dialog id="historyIncomeDialog"><header><strong>รายรับของวันที่เลือก</strong><button id="closeHistoryIncome" class="entry-secondary" type="button" aria-label="ปิดแก้ไขรายรับ">×</button></header><div id="historyIncomeBody"></div></dialog>
 <dialog id="supplierDialog"><header><strong>เพิ่มซัพพลายเออร์ในข้อมูลกลาง</strong><button id="closeSupplierDialog" class="entry-secondary" type="button">ปิด</button></header><iframe id="supplierFrame" title="ฟอร์มซัพพลายเออร์ในข้อมูลกลาง"></iframe></dialog>
 <dialog id="purchaseUnitDialog" aria-labelledby="purchaseUnitTitle"><h2 id="purchaseUnitTitle">เพิ่มหน่วยซื้อ</h2><p id="purchaseUnitItem"></p>
@@ -77,5 +84,5 @@
  <label class="entry-wide">เหตุผลที่แก้ไข (ไม่บังคับ)<input id="correctReason" maxlength="250"></label>
  </div><p id="correctLocks" hidden></p><p id="correctError" class="entry-notice" role="alert" hidden></p><div class="entry-actions"><button type="button" id="cancelCorrection" class="entry-secondary">ยกเลิก</button><button type="submit" id="saveCorrection" class="entry-primary">บันทึกการแก้ไข</button></div></form></dialog>
 <script src="assets/js/boy-branches.js?v=20261122-entry1"></script><script src="assets/js/expense-app.js?v=20261213-unified"></script><script src="assets/js/boy-work-nav.js?v=20261127-work1"></script>
-<script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js?v=20261115-finance-1"></script><script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script><script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/finance-entry.js?v=20261213-expense-product-search"></script>
+<script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js?v=20261115-finance-1"></script><script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script><script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/finance-entry.js?v=20261214-draft-compare"></script>
 </body></html>

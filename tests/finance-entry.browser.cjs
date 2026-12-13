@@ -53,7 +53,11 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
     {date:args.target_month.slice(0,7)+'-02',bills:[{status:'confirmed',total_amount:25,accounting_class:'capital',lines:[{description:'ค่าก่อสร้าง',amount:25}]}]}
    ]}};
    if(name==='save_finance_entry_day_draft'){const rev=window.__drafts[p.target_date]?.revision||0;if(p.expected_revision!==rev)return{error:{code:'P0001',message:'ร่างถูกแก้จากอีกเครื่อง'}};window.__drafts[p.target_date]={revision:rev+1,data:p.data};return{data:{revision:rev+1}};}
-   if(name==='record_finance_expenses'){if(window.__fail){window.__fail=false;return{error:{code:'57014',message:'canceling statement due to statement timeout'}};}window.__saved.push(p);const rev=(window.__drafts[p.date]?.revision||0)+1;window.__drafts[p.date]={revision:rev,data:{}};return{data:{status:'Success',draft_revision:rev,transaction_ids:['fixture'],cost_update_queued:branch==='TAWANA'}};}
+   if(name==='record_finance_expenses'){
+    if(window.__fail){window.__fail=false;return{error:{code:'57014',message:'canceling statement due to statement timeout'}};}
+    if(window.__checkPostingRevision&&p.expected_revision!==(window.__drafts[p.date]?.revision||0))return{error:{code:'P0001',message:'ร่างถูกแก้จากอีกเครื่อง กรุณาตรวจเทียบก่อนส่ง'}};
+    window.__saved.push(p);const rev=(window.__drafts[p.date]?.revision||0)+1;window.__drafts[p.date]={revision:rev,data:{}};return{data:{status:'Success',draft_revision:rev,transaction_ids:['fixture'],cost_update_queued:branch==='TAWANA'}};
+   }
    if(name==='save_branch_manual_income'){window.__income={cash:p.cash,transfer:p.transfer,government:p.government,other:p.other,other_entries:p.other_entries,revision:(window.__income?.revision||0)+1};return{data:{status:'Success',income:window.__income}};}
    if(name==='get_branch_finance_day')return{data:{can_correct_expenses:true,income:window.__income,revenue_mode:manual?'manual':'pos_shift',pos_income:100,expenses:[...(window.__publicBills[args.target_date]||[]),...window.__saved.filter(p=>p.date===args.target_date).map((p,i)=>({id:String(i),status:'confirmed',total_amount:p.lines.reduce((n,x)=>n+x.line_total,0),receiving_status:p.lines[0].receiving_mode==='delivery'?'pending':'received',lines:p.lines.map(x=>({description:x.description,amount:x.line_total,quantity:x.quantity,unit:'กก.',supplier:x.supplier_name}))}))]}};
    throw Error('unmocked rpc '+name);
@@ -84,6 +88,35 @@ async function fill(page,index=0){
  assert.equal(await row.locator('[data-field="supplier_name"]').inputValue(),'ผู้ขายเดียว');assert.equal(await row.locator('[data-field="subcategory_id"]').inputValue(),'sub');
 }
 (async()=>{const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE});try{
+ {
+  const date='2026-12-13',key='BOY_ENTRY_V1:TAWANA:owner:draft:'+date;
+  const rows=(n,prefix)=>Array.from({length:n},(_,i)=>({id:prefix+i,description:prefix+' '+(i+1),category_id:'cat',line_total:'100',custom_expense:true,expanded:false}));
+  const device=rows(56,'เครื่อง'),cloud=rows(8,'กลาง');
+  const {page,errors}=await setup(browser,'TAWANA',390,{[key]:{revision:0,dirty:true,data:{date,lines:device}}},true,'&date='+date);
+  await page.evaluate(({date,cloud})=>{__drafts[date]={revision:27,data:{date,lines:cloud}};__checkPostingRevision=true;},{date,cloud});
+  await page.locator('#refreshDraft').click();await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.conflict);
+  await page.locator('#saveExpenses').click();await page.locator('#draftCompare').waitFor({state:'visible'});
+  await page.getByText(/ฐานกลาง · 8 รายการ/).waitFor();assert.equal(await page.getByText(/เครื่องนี้ · 56 รายการ/).count(),1);
+  assert.equal(await page.evaluate(()=>document.querySelector('#draftCompare').scrollWidth>document.querySelector('#draftCompare').clientWidth),false);
+  await page.locator('#useDeviceDraft').click();
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('BOY_ENTRY_V1:TAWANA:owner:backups')).map(b=>b.data.lines.length)),[56,8]);
+  assert.equal(await page.evaluate(date=>__drafts[date].data.lines.length,date),8);
+  assert.equal(await page.evaluate(()=>__calls.filter(x=>x.name==='save_finance_entry_day_draft'||x.name==='record_finance_expenses').length),0);
+  // A new edit after comparison still blocks the post and keeps both drafts.
+  await page.evaluate(date=>{__drafts[date].revision++;},date);
+  await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();
+  await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.conflict&&!document.querySelector('#entryReview').open);
+  assert.equal(await page.evaluate(()=>__saved.length),0);
+  assert.equal(await page.evaluate(()=>BOY_FINANCE_ENTRY.state.lines.length),56);
+  await page.locator('#compareDrafts').click();await page.locator('#useDeviceDraft').click();
+  await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();
+  await page.waitForFunction(()=>__saved.length===1);
+  assert.equal(await page.evaluate(()=>__saved[0].lines.length),56);
+  assert.equal(await page.evaluate(()=>__saved[0].expected_revision),28);
+  assert.equal(await page.evaluate(()=>__calls.filter(x=>x.name==='save_finance_entry_day_draft').length),0);
+  assert.deepEqual(errors,[]);await page.close();
+  console.log('TAWANA 390: 56 vs 8 draft comparison, backups, CAS conflict and confirmed save passed');
+ }
  {
   const {page,errors}=await setup(browser,'GRILL',390);
   const product=page.locator('[data-product]');
@@ -395,7 +428,7 @@ async function fill(page,index=0){
  await page.close();console.log('BigC South: unnamed construction saves separately; category still required and normal purchase intact');
  const seed={'BOY_ENTRY_V1:TAWANA:owner:draft':{revision:-1,dirty:true,data:{date:'2099-01-01',lines:[{id:'old',description:'ร่างห้ามหาย',line_total:20}]}},'BOY_TAWANA_DRAFT_2099-01-01':{exp:[{i:'เก่าห้ามหาย'}]}};
  ({page}=await setup(browser,'TAWANA',390,seed));assert.equal(await page.locator('#recoveryPanel').isVisible(),true);assert.equal(await page.locator('#legacyRecovery').isVisible(),true);assert.equal(await page.locator('[data-product]').inputValue(),'ร่างห้ามหาย');
- await page.locator('#useCloudDraft').click();await page.waitForFunction(()=>document.querySelector('#recoveryPanel').hidden);
+ await page.locator('#compareDrafts').click();await page.locator('#useCloudDraft').click();await page.waitForFunction(()=>document.querySelector('#recoveryPanel').hidden);
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('BOY_ENTRY_V1:TAWANA:owner:backups'))[0].data.lines[0].description),'ร่างห้ามหาย');
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('BOY_TAWANA_DRAFT_2099-01-01')).exp[0].i),'เก่าห้ามหาย');await page.close();console.log('conflict: backup and untouched legacy draft passed');
  const staleCatalog=JSON.parse(JSON.stringify(catalog));staleCatalog.items.find(x=>x.id==='fruit').category_id='pack-cat';
@@ -463,7 +496,7 @@ async function fill(page,index=0){
  shared.data.lines.push({id:'remote-8',description:'รายการอีกเครื่อง',line_total:'20'});shared.revision++;
  await second.page.locator('#refreshDraft').click();await second.page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.conflict);
  assert.equal(await second.page.locator('[data-field="note"]').last().inputValue(),'งานที่กำลังพิมพ์ห้ามทับ');assert.equal(shared.data.lines.length,8);
- await second.page.locator('#useCloudDraft').click();await second.page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.lines.length===8);
+ await second.page.locator('#compareDrafts').click();await second.page.locator('#useCloudDraft').click();await second.page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.lines.length===8);
  assert.match(await second.page.evaluate(()=>JSON.stringify(JSON.parse(localStorage.getItem('BOY_ENTRY_V1:TAWANA:owner:backups')))),/งานที่กำลังพิมพ์ห้ามทับ/);
  assert.equal(await first.page.evaluate(()=>__saved.length),0);assert.equal(await second.page.evaluate(()=>__saved.length),0);
  await first.page.close();await second.page.close();console.log('two-device shared draft: immediate Done, pull, conflict and backup passed');}
