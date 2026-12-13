@@ -323,15 +323,19 @@
       const main=$('#form [name="category_id"]'),sub=$('#form [name="subcategory_id"]'),ref=referenceCache.categories;
       if(!main||!sub||!ref)return;
       const wanted=selectedSubcategory||sub.value,mainId=main.value;
-      const scopes=[...$('#form').querySelectorAll('[name="_store_scope"]:checked')].map(input=>input.value);
-      const visible=row=>{const types=categoryStoreTypes(row);return !types.length||types.some(type=>scopes.includes(type))};
+      const checked=[...$('#form').querySelectorAll('[name="_store_scope"]:checked')].map(input=>input.value);
+      const scopes=checked.length?checked:STORE_TYPES.map(([type])=>type);
+      const supports=(row,type)=>{const types=categoryStoreTypes(row);return !types.length||types.includes(type)};
+      const visible=row=>scopes.every(type=>supports(row,type));
       const activeRows=ref.rows.filter(active);
-      const allowed=activeRows.filter(row=>visible(row)||String(row.category_id)===String(mainId)&&Boolean(editing));
-      const mains=new Map();allowed.forEach(row=>{if(row.category_id&&row['ชื่อประเภทหลัก']&&!mains.has(String(row.category_id)))mains.set(String(row.category_id),row)});
-      main.innerHTML='<option value="">— เลือกประเภทหลัก —</option>'+[...mains.values()].map(row=>`<option value="${esc(row.category_id)}" ${String(row.category_id)===String(mainId)?'selected':''}>${esc(row['ชื่อประเภทหลัก'])}</option>`).join('');
-      if(mainId&&!mains.has(String(mainId)))main.value='';
-      const rows=activeRows.filter(row=>row['ชื่อประเภทย่อย']&&(!main.value||String(row.category_id)===String(main.value))&&(visible(row)||String(row.subcategory_id)===String(wanted)&&Boolean(editing)));
-      sub.innerHTML='<option value="">— เลือกจากชื่อประเภทย่อย —</option>'+rows.map(row=>`<option value="${esc(row.subcategory_id||'')}" ${String(row.subcategory_id)===String(wanted)?'selected':''}>${esc(row['ชื่อประเภทย่อย'])}</option>`).join('');
+      const groups=new Map();
+      for(const row of activeRows)if(row.category_id&&row['ชื่อประเภทหลัก']){
+        const id=String(row.category_id);if(!groups.has(id))groups.set(id,[]);groups.get(id).push(row);
+      }
+      const mains=[...groups].map(([id,rows])=>({id,name:rows[0]['ชื่อประเภทหลัก'],ok:scopes.every(type=>rows.some(row=>supports(row,type)))}));
+      main.innerHTML='<option value="">— เลือกประเภทหลัก —</option>'+mains.filter(x=>x.ok||x.id===mainId).map(x=>`<option value="${esc(x.id)}" ${x.id===mainId?'selected':''}>${esc(x.name)}${x.ok?'':' (ใช้ไม่ได้กับบางร้าน)'}</option>`).join('');
+      const rows=activeRows.filter(row=>row['ชื่อประเภทย่อย']&&(!main.value||String(row.category_id)===String(main.value))&&(visible(row)||String(row.subcategory_id)===String(wanted)));
+      sub.innerHTML='<option value="">— เลือกจากชื่อประเภทย่อย —</option>'+rows.map(row=>`<option value="${esc(row.subcategory_id||'')}" ${String(row.subcategory_id)===String(wanted)?'selected':''}>${esc(row['ชื่อประเภทย่อย'])}${visible(row)?'':' (ใช้ไม่ได้กับบางร้าน)'}</option>`).join('');
       main.onchange=()=>syncCategorySelects('');
       $('#form').querySelectorAll('[name="_store_scope"]').forEach(input=>input.onchange=()=>syncCategorySelects(sub.value));
     }
