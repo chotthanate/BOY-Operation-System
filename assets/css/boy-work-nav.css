@@ -83,3 +83,19 @@ body.boy-work-nav-mounted {
 @media (max-width: 375px) {
   .boy-work-nav { font-size: .7rem; }
 }
+
+html:has(dialog[open]),body:has(dialog[open]){overflow:hidden;overscroll-behavior:none}
+body dialog[open]{overscroll-behavior:contain;max-width:min(94vw,100%);max-height:92dvh}
+#workMore{box-sizing:border-box;width:min(430px,96vw);border:1px solid #dce7df;padding:0 16px 16px;border-radius:20px;color:#19362d;background:white;overflow:auto;font:16px/1.5 system-ui,sans-serif}
+#workMore::backdrop{background:#12392f77}
+#workMore form{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:white;padding:8px 0;font-size:20px}
+#workMore form button{width:44px;height:44px;background:#eef6f3;color:#0a6c55;border:0;border-radius:50%;font-size:23px}
+#workMore h3{font-size:13px;color:#526861;margin:16px 0 4px}
+#workMore a{display:block;padding:10px 0;min-height:44px;box-sizing:border-box;border-bottom:1px solid #deebe5;text-decoration:none;color:inherit}
+@media(min-width:960px){
+ body.boy-work-nav-mounted{padding-left:178px;padding-bottom:24px}
+ body.boy-work-nav-mounted #workNav.boy-work-nav{position:fixed;display:flex;flex-direction:column;inset:0 auto 0 0;width:168px;margin:0;border:0;border-radius:0;border-right:1px solid #dde9e3;padding:16px 9px;gap:6px;z-index:40;overflow:auto}
+ #workNav.boy-work-nav::before{content:"BOY Operation";color:#09654f;font-weight:800;padding:6px 10px 18px;font-size:16px}
+ #workNav.boy-work-nav>a{flex-direction:row;justify-content:flex-start;gap:10px;padding:10px;font-size:15px}
+}
+@media(max-width:959px){#workMore{margin:auto auto 0;border-radius:18px 18px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom))}}

@@ -83,18 +83,21 @@
         <a href="investments.html">เงินลงทุนและโครงการ</a>
       </section>
       <section aria-labelledby="home-branch-menu">
-        <h3 id="home-branch-menu">งานเฉพาะสาขา</h3>
-        <a href="burger.html?branch=BURGER&amp;page=receipts&amp;work=stock&amp;online=1">รับสินค้าจากรายจ่าย</a>
+        <h3 id="home-branch-menu">สั่งและรับของ</h3>
+        <a href="stock.html?view=receipts">รับสินค้าจากรายจ่าย</a>
         <a href="bigc-v2.html?branch=BIGC-CENTRAL-PATTAYA&amp;view=admin&amp;online=1" target="_blank" rel="noopener">สั่งและรับของ BigC พัทยากลาง <span aria-hidden="true">↗</span></a>
         <a href="bigc-south-order.html?view=admin&amp;online=1" target="_blank" rel="noopener">สั่งและรับของ BigC พัทยาใต้ <span aria-hidden="true">↗</span></a>
+      </section>
+      <section aria-labelledby="team-menu"><h3 id="team-menu">บุคลากรและเครื่องขาย</h3>
         <a href="water-pos-admin.html">จัดการ POS ร้านน้ำ</a>
         <a href="tawana.html?view=employee">ลงเวลาและเงินเดือนทาวน่า</a>
       </section>
       <section aria-labelledby="home-settings-menu">
         <h3 id="home-settings-menu">ตั้งค่าระบบ</h3>
-        <a href="master-data.html">ข้อมูลกลาง BOY</a>
-        <a href="water-pos-admin.html#access">บัญชีและสิทธิ์</a>
-        <a href="system-test.html">ตรวจระบบ</a>
+        <a data-scope="admin" href="master-data.html">ข้อมูลกลาง BOY</a>
+        <a data-scope="admin" href="water-pos-admin.html#access">บัญชีและสิทธิ์</a>
+        <a data-scope="manager" href="activity.html">ประวัติการทำรายการ</a>
+        <a data-scope="admin" href="system-test.html">ตรวจระบบ</a>
       </section>
       <button class="home-logout" id="logoutButton" type="button">ออกจากระบบ</button>
     </nav>
@@ -104,8 +107,8 @@
   <script src="assets/js/boy-central-config.js?v=20261115-finance-1"></script>
   <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script>
   <script src="assets/js/boy-local-access.js?v=20260922-1"></script>
-  <script src="assets/js/boy-branches.js?v=20261122-entry1"></script>
-  <script src="assets/js/boy-home.js?v=20261214-card-clearing"></script>
+  <script src="assets/js/boy-branches.js?v=20261223-ops2"></script>
+  <script src="assets/js/boy-home.js?v=20261223-ops2"></script>
   <script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script>
   <script>
     const logoutButton = document.querySelector('#logoutButton');

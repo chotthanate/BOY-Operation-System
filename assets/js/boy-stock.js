@@ -48,9 +48,79 @@
     }
     return rows;
   }
+  const issue=i=>i.qty<0?'negative':i.qty===0?'zero':i.qty<=i.minimum?'near':'ok';
+  const receiptLink=code=>'burger.html?'+new URLSearchParams({branch:code,page:'receipts',work:'stock',online:1});
+  function overview(stores){
+    const host=$('stockOverview');host.replaceChildren();
+    const receipts=new URLSearchParams(location.search).get('view')==='receipts';
+    const heading=element('h2',null,receipts?'รับสินค้าจากรายจ่าย':'ทุกสาขา');
+    const controls=element('div','inventory-chips'), search=element('input','inventory-query'),list=element('div','inventory-list');
+    search.type='search';search.placeholder='ค้นหาสินค้าทุกสาขา';search.setAttribute('aria-label',search.placeholder);
+    const rows=stores.flatMap(b=>b.items.map(i=>({...i,branch:b}))).sort((a,b)=>a.qty-b.qty||a.name.localeCompare(b.name,'th'));
+    let filter=new URLSearchParams(location.search).get('filter')||'';
+    function paint(){
+      list.replaceChildren();
+      const q=search.value.trim().toLowerCase();
+      for(const chip of controls.children)chip.setAttribute('aria-pressed',String(filter===chip.dataset.kind));
+      if(filter==='receipts'){
+        for(const b of stores.filter(b=>b.pending)){
+          const link=element('a','inventory-result',b.name);
+          link.href=receiptLink(b.code);link.append(element('strong',null,b.pending+' บิล ›'));list.append(link);
+        }
+      }else if(q||filter){
+        const found=rows.filter(i=>(!filter||issue(i)===filter)&&(i.name+' '+i.code+' '+i.branch.name).toLowerCase().includes(q));
+        for(const i of found){
+          const link=element('a','inventory-result');
+          link.href=branchUrl(i.branch.code)+'&item='+encodeURIComponent(i.code);
+          const label=element('span',null,i.name);label.append(element('small',null,i.branch.name));
+          link.append(label,element('strong',null,quantity.format(i.qty)+' '+(i.unit||'')+' ›'));list.append(link);
+        }
+      }else return;
+      if(!list.childElementCount)list.textContent='ไม่มีรายการ';
+    }
+    for(const [key,label] of [['negative','ติดลบ'],['zero','หมด'],['near','ใกล้หมด'],['receipts','รอรับ']]){
+      const n=key==='receipts'?stores.reduce((n,b)=>n+b.pending,0):rows.filter(i=>issue(i)===key).length;
+      const btn=element('button',null,label+' '+n);btn.dataset.kind=key;
+      btn.onclick=()=>{filter=filter===key?'':key;paint();};controls.append(btn);
+    }
+    if(receipts)filter='receipts';
+    search.oninput=()=>{if(filter==='receipts')filter='';paint();};
+    host.append(heading,controls,search,list);paint();
+    for(const a of $('stockBranches').children){
+      const b=stores.find(b=>b.code===a.dataset.code);if(!b)continue;
+      const counts=['negative','zero','near'].map(k=>b.items.filter(i=>issue(i)===k).length);
+      const summary=counts.map((n,i)=>n?['ติดลบ ','หมด ','ใกล้หมด '][i]+n:'').filter(Boolean);
+      if(b.pending)summary.push('รอรับ '+b.pending+' บิล');
+      a.append(element('small',null,summary.join(' · ')||(!b.items.length?'ยังไม่มีรายการ':'ปกติ')));
+      if(receipts){a.href=receiptLink(b.code);delete a.dataset.stockBranch;}
+    }
+    if(!state.selected)$('stockUpdated').textContent='ตรวจล่าสุด '+clock.format(new Date());
+  }
+  async function movements(row,box,branch){
+    if(!box.open||box.dataset.loaded)return;
+    const list=box.lastElementChild;list.textContent='กำลังโหลด…';
+    try{
+      const entries=await window.BOY_BRANCHES.operations(client(),{mode:'movements',branch:branch.id,item:row.id});
+      list.replaceChildren();box.dataset.loaded='1';
+      for(const e of entries){
+        const line=element('div','inventory-move');
+        const amount=Number(e.quantity_delta);
+        line.append(element('strong',null,(amount>0?'+':'')+quantity.format(amount)+' '+row.unit+' · คงเหลือ '+quantity.format(e.quantity_after)));
+        line.append(element('small',null,[new Date(e.occurred_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'}),e.receiver||e.display_name,e.transaction_no].filter(Boolean).join(' · ')));
+        if(e.received_at)line.append(element('small',null,'รับแล้ว '+new Date(e.received_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})));
+        if(e.transaction_date&&e.transaction_no){
+          const a=element('a',null,'ดูบิลในประวัติวันนั้น ›');a.href='expenses.html?'+new URLSearchParams({branch:branch.code,view:'history',date:e.transaction_date});line.append(a);
+        }
+        list.append(line);
+      }
+      if(!entries.length)list.textContent='ยังไม่มีประวัติ';
+    }catch{list.textContent='โหลดไม่ได้ ปิดแล้วเปิดอีกครั้ง';}
+  }
   function renderChooser() {
     $('stockBranches').replaceChildren(...state.branches.map(branch => {
-      const link = element('a', 'stock-branch-card'); link.href = branchUrl(branch.code); link.dataset.stockBranch = branch.code;
+      const link = element('a', 'stock-branch-card'); link.dataset.code=branch.code;
+      if(new URLSearchParams(location.search).get('view')==='receipts')link.href=receiptLink(branch.code);
+      else {link.href = branchUrl(branch.code); link.dataset.stockBranch = branch.code;}
       link.append(element('span', null, branch.mark), element('strong', null, branch.name), element('b', null, '›')); return link;
     }));
     if (!state.branches.length) $('stockBranches').append(element('p', 'stock-empty', 'ไม่มีสาขาที่เข้าถึงได้'));
@@ -96,13 +166,13 @@
       const unit = [...names][0] || unitNames.get(item.base_unit_id) || 'หน่วย';
       return [{ id: item.id, code: item.code, name: item.name, categoryId: item.category_id || '', categoryName: categoryNames.get(item.category_id) || 'ไม่ระบุหมวด', quantity: totals, unit, minimum,
         low: totals <= Math.max(minimum, 0), locations, note: item.stock_target_item_id ? 'ยอดแยกรายการ · ตรวจการรวมสต็อก' : !tracked ? 'มียอดคงเหลือ · ไม่ได้เปิดติดตาม' : '' }];
-    }).sort((a, b) => a.name.localeCompare(b.name, 'th'));
+    }).sort((a,b)=>Number(b.low)-Number(a.low)||(a.low?a.quantity-b.quantity:0)||a.name.localeCompare(b.name,'th'));
   }
   function renderRows() {
     const search = $('stockSearch').value.trim().toLocaleLowerCase('th');
     const category = $('stockCategory').value, filter = $('stockFilter').value;
     const rows = state.rows.filter(row => (!search || `${row.name} ${row.code} ${row.unit}`.toLocaleLowerCase('th').includes(search))
-      && (!category || row.categoryId === category) && (filter === 'all' || (filter === 'empty' ? row.quantity <= 0 : row.low)));
+      && (!category || row.categoryId === category) && (filter === 'all' || (filter==='negative'?row.quantity<0:filter==='zero'?row.quantity===0:filter==='near'?row.low&&row.quantity>0:filter === 'empty' ? row.quantity <= 0 : row.low)));
     $('stockResultCount').textContent = `พบ ${quantity.format(rows.length)} จาก ${quantity.format(state.rows.length)} รายการ`;
     $('stockRows').replaceChildren(...rows.map(row => {
       const article = element('article', `stock-row${row.low ? ' stock-low' : ''}${row.quantity < 0 ? ' stock-negative' : ''}`);
@@ -117,6 +187,10 @@
         row.locations.forEach(location => { const line = element('div', 'stock-location'); line.append(element('span', null, location.location_name || 'จุดเก็บ'), element('span', null, `${quantity.format(Number(location.quantity_on_hand))} ${row.unit}`)); details.append(line); });
         article.append(details);
       }
+      const moves=element('details','stock-locations');
+      moves.append(element('summary',null,'ประวัติเคลื่อนไหว'),element('div'));
+      const owner=state.selected;
+      moves.ontoggle=()=>movements(row,moves,owner);article.append(moves);
       return article;
     }));
     if (!rows.length) $('stockRows').append(element('p', 'stock-empty', state.rows.length ? 'ไม่พบสินค้าตามตัวกรอง' : 'ยังไม่มีรายการสต็อกของสาขานี้'));
@@ -145,6 +219,8 @@
       const choices = [...new Map(state.rows.map(row => [row.categoryId, row.categoryName])).entries()].filter(([id]) => id).sort((a, b) => a[1].localeCompare(b[1], 'th'));
       const all = element('option', null, 'ทุกหมวดหมู่'); all.value = '';
       $('stockCategory').replaceChildren(all, ...choices.map(([id, name]) => { const option = element('option', null, name); option.value = id; return option; }));
+      const category=new URLSearchParams(location.search).get('category');
+      if(category&&choices.some(([id])=>String(id)===category))$('stockCategory').value=category;
       $('stockItemCount').textContent = quantity.format(state.rows.length); $('stockLowCount').textContent = quantity.format(state.rows.filter(row => row.low).length);
       $('stockSummary').hidden = false; $('stockFilters').hidden = false; $('stockUpdated').textContent = `อัปเดต ${clock.format(new Date())}`; renderRows();
     } catch (error) {
@@ -159,7 +235,8 @@
     if (push) history.pushState({}, '', branchUrl(branch?.code));
     notice(code && !branch ? 'ไม่มีสิทธิ์เข้าถึงสาขานี้ หรือสาขาปิดใช้งาน' : '');
     configureDetail(branch);
-    $('stockSearch').value = ''; $('stockFilter').value = 'all';
+    $('stockSearch').value = new URLSearchParams(location.search).get('item')||''; const kind=new URLSearchParams(location.search).get('kind');
+    $('stockFilter').value = [...$('stockFilter').options].some(o=>o.value===kind)?kind:'all';
     if (branch) void loadStock();
   }
   async function start(context) {
@@ -175,19 +252,34 @@
       if (!profile?.active) throw new Error('บัญชีนี้ยังไม่ได้รับสิทธิ์ใช้งาน');
       state.profile = profile;
       const [branches, roles] = await Promise.all([
-        read(db.from('branches').select('id,code,name,company_id,active').eq('company_id', profile.company_id).eq('active', true).in('code', registry.map(row => row.code))),
+        read(db.from('branches').select('id,code,name,company_id,active').eq('company_id', profile.company_id).eq('active', true)),
         read(db.from('user_branch_roles').select('branch_id,role,active').eq('user_id', session.user.id).eq('active', true))
       ]);
       const granted = new Set((roles || []).map(row => row.branch_id));
+      window.BOY_BRANCHES.merge(branches||[]);
       state.branches = registry.flatMap(known => { const branch = (branches || []).find(row => row.code === known.code); return branch && (profile.company_role === 'admin' || granted.has(branch.id)) ? [{ ...known, ...branch }] : []; });
       renderChooser(); $('stockChooser').hidden = false;
+      const scope=state.branches;
+      $('stockOverview').textContent='กำลังตรวจสต็อก…';
+      window.BOY_BRANCHES.operations(client(),{mode:'stock'}).then(stores=>{
+        if(scope===state.branches)overview(stores.filter(b=>scope.some(s=>s.id===b.id)));
+      }).catch(()=>{if(scope===state.branches)$('stockOverview').textContent='โหลดภาพรวมไม่สำเร็จ · กดโหลดใหม่';});
       navigate(new URLSearchParams(location.search).get('branch') || '', false);
     } catch (error) { $('stockChooser').hidden = true; notice(error.message || 'ตรวจสิทธิ์ไม่สำเร็จ กรุณาโหลดใหม่'); }
     finally { state.starting = false; }
   }
   $('stockRefresh').addEventListener('click', () => state.selected ? void loadStock() : void start(window.BOY_AUTH_CONTEXT));
   $('stockBranch').addEventListener('change', event => navigate(event.target.value));
-  $('stockSearch').addEventListener('input', renderRows); $('stockCategory').addEventListener('change', renderRows); $('stockFilter').addEventListener('change', renderRows);
+  function updateFilters(){
+    const url=new URL(location.href);
+    for(const [k,v] of [['item',$('stockSearch').value],['category',$('stockCategory').value],['kind',$('stockFilter').value]]){
+      if(v&&!(k==='kind'&&v==='all'))url.searchParams.set(k,v);else url.searchParams.delete(k);
+    }
+    history.replaceState(history.state,'',url);renderRows();
+  }
+  $('stockSearch').addEventListener('input',updateFilters);
+  $('stockCategory').addEventListener('change',updateFilters);
+  $('stockFilter').addEventListener('change',updateFilters);
   $('stockBack').addEventListener('click', event => { event.preventDefault(); navigate(''); });
   $('stockBranches').addEventListener('click', event => { const link = event.target.closest('[data-stock-branch]'); if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); navigate(link.dataset.stockBranch); });
   window.addEventListener('popstate', () => navigate(new URLSearchParams(location.search).get('branch') || '', false));

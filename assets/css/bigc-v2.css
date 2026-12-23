@@ -271,3 +271,12 @@ html,body{overflow-x:clip}
   body[data-order-card-size="large"] .order-card .qty-control{grid-template-columns:36px minmax(0,1fr) 36px;gap:4px}
   body[data-order-card-size="large"] .order-card .qty-control input{width:100%}
 }
+
+body:has(#weightPad[open]){overflow:hidden}
+#weightPad{box-sizing:border-box;width:min(96vw,390px);max-height:92dvh;border:0;border-radius:20px;padding:16px;color:#153a33;overscroll-behavior:contain}
+#weightPad::backdrop{background:#10352d80}
+#weightPad output{display:block;text-align:right;font-size:clamp(22px,7vw,32px);font-weight:bold;background:#eef6f2;padding:8px;margin:10px 0;border-radius:10px}
+#weightPad div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#weightPad button{height:clamp(44px,7dvh,64px);font-size:21px;border-radius:10px;background:#eff4f2;color:#134538;touch-action:manipulation}
+#weightPad button:nth-child(10),#weightPad button:last-child{background:#007861;color:white;font-weight:700}
+#weightPad button:nth-child(n+13){font-size:16px}

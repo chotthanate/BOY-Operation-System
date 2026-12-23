@@ -3,20 +3,28 @@
 <head>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
  <meta name="theme-color" content="#f3f8f5"><title>บัตรเครดิตและค่าใช้จ่ายอื่นๆ | BOY Operations</title>
- <link rel="stylesheet" href="assets/css/finance-entry.css?v=20261210-daily-entry">
+ <link rel="stylesheet" href="assets/css/finance-entry.css?v=20261223-ops2">
  <style id="boyAuthPendingStyle">html{visibility:hidden}</style>
  <style>.card-list li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.card-list{list-style:none;padding:0;margin:0}.card-list span{min-width:0;overflow-wrap:anywhere}.card-list small{display:block;color:var(--muted)}.card-list strong{flex:none}.card-links{display:flex;gap:14px;flex-wrap:wrap}.card-links a{padding:10px 0}</style>
  <style>.card-row-actions{display:grid;justify-items:end;gap:4px;flex-shrink:0}.card-history summary{cursor:pointer;padding:10px 0}.card-history details+details{border-top:1px solid var(--line)}#cardClearDialog{width:min(430px,calc(100% - 24px));max-height:90dvh;border:1px solid var(--line);border-radius:16px;color:var(--ink)}#cardClearDialog::backdrop{background:#173b3170}</style>
-</head>
-<body data-require-online="1">
+<link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261223-ops2"></head>
+<body data-require-online="1"><nav id="workNav" hidden data-work-auto="more"></nav><script src="assets/js/boy-work-nav.js?v=20261223-ops2"></script>
  <div id="boyAuthFallback" role="status">กำลังตรวจสอบการเข้าใช้…</div>
  <script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script>
- <header class="entry-header"><strong>บัตรเครดิตและค่าใช้จ่ายอื่นๆ</strong></header>
+ <header class="entry-header"><h1 style="font-size:1rem;margin:0">รายการรูดบัตรและค่าใช้จ่ายอื่นๆ</h1></header>
  <main class="entry-shell">
   <nav class="card-links" aria-label="การเงิน"><a href="index.html">‹ หน้าแรก</a><a href="reimbursements.html?v=20261214-card-clearing">รอเบิกค่าใช้จ่าย</a></nav>
   <p id="cardStatus" role="status" class="entry-notice" hidden></p>
+  <section id="personalCardHistory" class="entry-panel" hidden>
+   <h2>ยอดคงเหลือสำหรับหัก <span id="cardRemaining">—</span></h2>
+   <button id="retryCardClear" class="entry-secondary" type="button" hidden>ตรวจผลการตัดยอดเดิม</button>
+   <a href="#personalCardFormPanel" onclick="document.getElementById('cardDescription').focus();return false">＋ เพิ่มรายการ</a><ul id="cardRows" class="card-list"></ul>
+  </section>
+  <details id="cardClearHistory" class="entry-panel card-history" hidden>
+   <summary>ประวัติการตัดยอด</summary><div id="cardClearHistoryRows" aria-live="polite"></div>
+  </details>
   <section id="personalCardFormPanel" class="entry-panel" hidden>
-   <h1>บันทึกรายการรูดบัตรและค่าใช้จ่ายอื่นๆ</h1>
+   <h2>เพิ่มรายการ</h2>
    <p>ใช้หักยอดรอเบิกของบัญชีนี้ ไม่นับเป็นรายจ่ายร้าน</p>
    <form id="personalCardForm">
     <div class="entry-fields">
@@ -27,14 +35,6 @@
     <div class="entry-actions"><button class="entry-primary" id="saveCard" type="submit">บันทึกรายการ</button></div>
    </form>
   </section>
-  <section id="personalCardHistory" class="entry-panel" hidden>
-   <h2>ยอดคงเหลือสำหรับหัก <span id="cardRemaining">—</span></h2>
-   <button id="retryCardClear" class="entry-secondary" type="button" hidden>ตรวจผลการตัดยอดเดิม</button>
-   <ul id="cardRows" class="card-list"></ul>
-  </section>
-  <details id="cardClearHistory" class="entry-panel card-history" hidden>
-   <summary>ประวัติการตัดยอด</summary><div id="cardClearHistoryRows" aria-live="polite"></div>
-  </details>
  </main>
  <dialog id="cardClearDialog" aria-labelledby="cardClearTitle">
   <form id="cardClearForm">

@@ -1,8 +1,8 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),root=path.resolve(__dirname,'..');
+const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),root=path.resolve(__dirname,'..');
 const read=p=>fs.readFileSync(path.join(root,p),'utf8');
 (async()=>{
- const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
+ const browser=await (process.env.BROWSER_ENGINE==='webkit'?webkit:chromium).launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
  try{
   for(const branch of ['BIGC-CENTRAL-PATTAYA','BIGC-SOUTH-PATTAYA']){
    const page=await browser.newPage({viewport:{width:390,height:900}}),errors=[];
@@ -15,7 +15,7 @@ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
    await page.goto(`https://fixture.local/bigc-v2.html?branch=${branch}`);
    await page.evaluate(()=>{document.querySelector('#boyAuthPendingStyle')?.remove();document.querySelector('#boyAuthFallback')?.remove();});
    await page.addScriptTag({content:read('assets/js/bigc-master-mapping.js')});
-   await page.addScriptTag({content:read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, `window.qa={state,renderReceive,renderReturns,linesFor,lineFromMenu};saveDraft=()=>{};})();`)});
+   await page.addScriptTag({content:read('assets/js/bigc-v2.js').replace(/\}\)\(\);\s*$/, `window.qa={state,renderReceive,renderReturns,linesFor,lineFromMenu,bindStaticEvents,renderRevenue};saveDraft=()=>{};})();`)});
    await page.evaluate(()=>{
     const {state,lineFromMenu}=qa;
     const frozen={key:'frozen',name:'มัลเบอร์รี่',displayName:'มัลเบอร์รี่',unit:'ถุง',category:'❄️ ผลไม้แช่แข็ง',inputMode:'quantity',itemId:'pool'};
@@ -68,6 +68,27 @@ const read=p=>fs.readFileSync(path.join(root,p),'utf8');
    assert.equal(await weight.inputValue(),'.05');
    await weight.blur();
    assert.equal(await weight.inputValue(),'0.05');
+   await weight.fill('1,000');
+   assert.equal(await weight.inputValue(),'0.05');
+   await page.evaluate(()=>{Object.defineProperty(navigator,'maxTouchPoints',{value:5});qa.renderReturns();qa.renderReceive();});
+   for (const field of [weight,measure.locator('[data-actual-weight-key]')]){
+    if(field!==weight)await page.evaluate(()=>{document.querySelectorAll('.workflow-panel').forEach(p=>p.classList.toggle('active',p.id==='panel-receive'));qa.renderReceive();});
+    assert.equal(await field.getAttribute('inputmode'),'none');
+    await field.click({timeout:3000});
+    for(const key of ['1','0','0','0','.','.','2','5','ตกลง'])await page.locator('#weightPad').getByRole('button',{name:key,exact:true}).click({timeout:2000});
+    assert.equal(await field.inputValue(),'1000.25');
+   }
+   if(branch.includes('CENTRAL')){
+    await page.evaluate(()=>{
+     document.querySelectorAll('.workflow-panel').forEach(p=>p.classList.toggle('active',p.id==='panel-return'));
+     qa.bindStaticEvents();qa.renderRevenue();
+     document.querySelector('#cashAmount').click();
+    });
+    for(const key of ['1','0','0','0','.','5','ตกลง'])await page.locator('#weightPad').getByRole('button',{name:key,exact:true}).click({timeout:2000});
+    assert.equal(await page.locator('#cashAmount').inputValue(),'1000.5');
+    await page.evaluate(()=>{qa.state.returnSaved={};qa.renderRevenue();document.querySelector('#cashAmount').click();});
+    assert.equal(await page.locator('#weightPad[open]').count(),0);
+   }
    assert.deepEqual(errors,[]);await page.close();
   }
  }finally{await browser.close();}

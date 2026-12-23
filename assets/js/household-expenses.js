@@ -83,17 +83,68 @@
   if(section==='houseHistory')void loadMonth();
   else render();
  }
- function persist(){
+ // Keep legacy arrays intact. Only upload edits based on the revision actually
+ // observed by this tab; local snapshots never advance another tab's revision.
+ let version=0,baseline='',queue=Promise.resolve(),delay,epoch=0,cloudDates=[],conflict=null;
+ const content=rows=>rows.filter(hasData).map(({expanded,...row})=>row);
+ const canonical=rows=>JSON.stringify(content(rows).map(row=>Object.fromEntries(Object.entries(row).sort(([a],[b])=>a.localeCompare(b)))));
+ const syncLabel=text=>$('houseSync').textContent=text;
+ function schedule(){
+  clearTimeout(delay);if(!busy&&day&&!pending())delay=setTimeout(()=>synchronize().catch(()=>{}),1500);
+ }
+ function synchronize(force=false){
+  const token=epoch,date=day;
+  queue=queue.catch(()=>{}).then(async()=>{
+   if(token!==epoch||pending()||(!force&&(busy||$('houseReview').open))||conflict)return;
+   const call=p=>rpc('household_draft',{payload:{date,...p}});
+   let remote=await call({});
+   if(token!==epoch||pending())return;
+   if(!Array.isArray(remote?.lines)||!Number.isInteger(remote.revision))throw Error('ตรวจร่างบ้านไม่สำเร็จ');
+   cloudDates=remote.dates||[];draftDates();
+   const here=canonical(lines),there=canonical(remote.lines);
+   const localChanged=here!==baseline;
+   if(there!==here&&version!==remote.revision){
+    if(localChanged||force||$('houseLines').contains(document.activeElement)){
+     conflict=remote;$('houseConflict').hidden=false;
+     syncLabel('ร่างต่างกัน · ตรวจเทียบก่อนบันทึก');
+     $('houseCompare').textContent='ในเครื่อง '+content(lines).length+' รายการ / ฐานกลาง '+remote.lines.length+' รายการ'+
+      (remote.lines.length?' · '+remote.lines.map(r=>r.description+' '+baht.format(Number(r.amount)||0)).join(' · '):' · ตรวจรายการที่บันทึกแล้ว');
+     return;
+    }
+    lines=remote.lines.length?remote.lines.map(r=>({...blank(),...r,expanded:false})):[blank()];
+    if(!persist(false))throw Error('เก็บสำเนาไม่สำเร็จ');
+    render();void loadDay();
+   }else if(there!==here&&localChanged){
+    remote=await call({revision:version,lines:content(lines)});
+    if(token!==epoch)return;
+   }
+   version=remote.revision;baseline=canonical(remote.lines);
+   write(key('sync:'+day),{version,baseline});
+   syncLabel(canonical(lines)!==baseline?'เก็บในเครื่องแล้ว':remote.lines.length?'ซิงก์ร่างแล้ว · '+new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'}):'ยังไม่มีรายการใหม่');
+  }).catch(e=>{if(token===epoch)syncLabel('ร่างในเครื่อง · ตรวจการเชื่อมต่อ');throw e;});
+  return queue;
+ }
+ function resolveDraft(local){
+  if(!conflict||busy)return;
+  const backup={device:lines,cloud:conflict};
+  try{write(key('backup:'+day+':'+crypto.randomUUID()),backup);}catch{status('เก็บสำเนาไม่ได้ ยังไม่เปลี่ยนร่าง');return;}
+  if(local&&!confirm('ใช้ร่างในเครื่องแทนร่างฐานกลาง? โปรดตรวจว่ารายการยังไม่ได้บันทึกจากอีกเครื่อง'))return;
+  version=conflict.revision;baseline=canonical(conflict.lines);
+  if(!local)lines=conflict.lines.length?conflict.lines.map(r=>({...blank(),...r})):[blank()];
+  conflict=null;$('houseConflict').hidden=true;persist();render();void loadDay();
+ }
+ function persist(sync=true){
   if(!day)return true;
   try{
    if(lines.some(hasData)){write(key('draft:'+day),lines);write(key('lastDate'),day);}
    else localStorage.removeItem(key('draft:'+day));
+   if(sync&&canonical(lines)!==baseline){syncLabel('เก็บในเครื่องแล้ว');schedule();}
    return true;
   }catch(_){status('เก็บร่างในเครื่องไม่สำเร็จ กรุณาตรวจพื้นที่จัดเก็บ');return false;}
  }
  const pending=()=>read(key('pending:'+day));
  function draftDates(){
-  const dates=new Set();
+  const dates=new Set(cloudDates.filter(d=>validDate(d)&&d!==day));
   for(const k of Object.keys(localStorage))for(const part of ['draft:','pending:']){
    const prefix=key(part),d=k.startsWith(prefix)?k.slice(prefix.length):null;
    if(validDate(d)&&d!==day)dates.add(d);
@@ -103,10 +154,13 @@
  function selectDay(date){
   if(!validDate(date)||busy){$('houseDate').value=day;return;}
   if(day&&!persist()){$('houseDate').value=day;return;}
+  if(day&&!conflict&&canonical(lines)!==baseline&&!pending())syncLabel('ร่างวันก่อนเก็บในเครื่องแล้ว');
+  clearTimeout(delay);epoch++;conflict=null;$('houseConflict').hidden=true;
+  const meta=read(key('sync:'+date));version=meta?.version||0;baseline=meta?.baseline||'[]';
   day=date;$('houseDate').value=date;lines=read(key('draft:'+day),[blank()]);
   if(!lines.length)lines=[blank()];
   if(!lines.some(hasData)&&pending())lines=(pending().lines||[]).map(r=>({...blank(),...r}));
-  $('housePosted').open=false;render();void loadDay();
+  $('housePosted').open=false;render();void loadDay();syncLabel(pending()?'รอตรวจผลรายการเดิม':'กำลังตรวจร่าง…');synchronize().catch(()=>{});
  }
  function stepDay(delta){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+delta);selectDay(d.toISOString().slice(0,10));}
  function totals(){
@@ -180,7 +234,7 @@
     body.append(editor(r,()=>{persist();totals();title.textContent=(i+1)+'. '+(r.description||'ยังไม่ระบุรายการ');}));
     const actions=el('div');actions.className='entry-actions';
     actions.append(button('ลบรายการนี้',()=>{if(hasData(r)&&!confirm('ลบรายการนี้ออกจากร่างหรือไม่?'))return;lines=lines.filter(x=>x!==r);if(!lines.length)lines=[blank()];persist();render();}),
-     button('✓ เสร็จสิ้น',()=>{r.expanded=false;persist();render();}));
+     button('✓ เก็บในร่าง',()=>{r.expanded=false;persist();render();synchronize().catch(()=>{});}));
     body.append(actions);body.inert=locked;card.append(body);
    }
    return card;
@@ -202,7 +256,7 @@
    const legacy=read('BOY_HOUSEHOLD_PENDING_V1:'+window.BOY_AUTH_CONTEXT?.user?.id),existing=pending();
    const data=legacy?.expense_date===day?[legacy]:(existing?.lines||lines.filter(hasData).map(asPayload));
    if(!data.length)return;
-   $('houseReviewSummary').textContent=dateText(day)+' · '+data.length+' รายการ · '+baht.format(data.reduce((n,r)=>n+Number(r.amount),0));
+   $('houseReviewSummary').textContent='ค่าใช้จ่ายบ้าน · '+dateText(day)+' · '+data.length+' รายการ · '+baht.format(data.reduce((n,r)=>n+Number(r.amount),0));
    status('','houseReviewError');$('houseReview').showModal();
   }catch(e){status(e.message);}
  }
@@ -214,16 +268,22 @@
    let payload=useLegacy?legacy:pending();
    if(!payload){
     if(!persist())throw Error('เก็บร่างในเครื่องไม่สำเร็จ');
-    payload={request_id:crypto.randomUUID(),expense_date:day,lines:lines.filter(hasData).map(asPayload)};
+    await synchronize(true);
+    if(conflict||canonical(lines)!==baseline){$('houseReview').close();throw Error('ตรวจเทียบร่างก่อนบันทึก');}
+    payload={request_id:crypto.randomUUID(),draft_revision:version,expense_date:day,lines:lines.filter(hasData).map(asPayload)};
     write(key('pending:'+day),payload);
    }
    const result=await rpc(useLegacy?'record_household_expense':'write_household_workspace',{payload});
    if(result?.status!=='success')throw Error('ฐานกลางยังไม่ยืนยัน กรุณาตรวจผลรายการเดิม');
    localStorage.removeItem(useLegacy?legacyKey:key('pending:'+day));localStorage.removeItem(key('draft:'+day));
+   window.BOY_BRANCHES?.trial?.('saved');
+   epoch++;baseline='[]';version=payload.draft_revision!=null?payload.draft_revision+1:0;
+   try{write(key('sync:'+day),{version,baseline});}catch{localStorage.removeItem(key('sync:'+day));}
+   syncLabel('บันทึกแล้ว');
    lines=[blank()];$('houseReview').close();status('บันทึกรายจ่ายบ้านแล้ว');setPeriod(day);$('housePosted').open=true;await loadDay();
   }catch(e){
    if(definitive(e)){localStorage.removeItem(useLegacy?legacyKey:key('pending:'+day));persist();}
-   status(e.message,'houseReviewError');
+   if(conflict)status(e.message);else status(e.message,'houseReviewError');
   }finally{busy=false;$('confirmHouseSave').disabled=$('closeHouseReview').disabled=false;render();}
  }
  function openEdit(row){
@@ -302,6 +362,14 @@
   const legacy=read('BOY_HOUSEHOLD_PENDING_V1:'+user.id),last=read(key('lastDate'));
   const initial=validDate(legacy?.expense_date)?legacy.expense_date:validDate(last)&&(read(key('draft:'+last))?.some(hasData)||read(key('pending:'+last)))?last:now;
   if(legacy&&validDate(legacy.expense_date)&&!read(key('draft:'+legacy.expense_date)))try{write(key('draft:'+legacy.expense_date),[{...blank(),...legacy}]);}catch(_){}
+  $('houseUseCloud').onclick=()=>resolveDraft(false);$('houseUseLocal').onclick=()=>resolveDraft(true);
+  window.BOY_WORK_NAV?.mount('#workNav',{active:'expenses',onNavigate:()=>!busy&&persist()});
+  const check=()=>{if(!document.hidden&&navigator.onLine&&!busy&&!document.querySelector('dialog[open]')){
+   if(!lines.some(hasData)&&!pending()&&day===observed&&observed!==today())selectDay(today());
+   observed=today();synchronize().catch(()=>{});
+  }};
+  let observed=today();
+  setInterval(check,12000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);
   selectDay(initial);
  }
  if(window.BOY_AUTH_CONTEXT)init();else window.addEventListener('boy-auth-ready',init,{once:true});

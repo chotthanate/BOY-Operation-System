@@ -52,6 +52,19 @@
     dialog.setAttribute("aria-labelledby", "expenseNavigationTitle");
     dialog.innerHTML = `<div class="expense-nav-heading"><div><small>BOY OPERATION</small><h2 id="expenseNavigationTitle">เลือกสาขา${branchOnly ? 'สำหรับรายจ่าย' : ''}</h2></div><button type="button" data-expense-nav-close aria-label="ปิดเมนู">×</button></div><nav aria-label="เลือกสาขา"><div class="expense-nav-label">สาขา</div>${branches.map(branch => `<a href="${branch.path}" ${branch.code === branchCode ? 'aria-current="page"' : ""}><span>${branch.mark}</span><strong>${branch.name}</strong>${branch.code === branchCode ? '<b aria-hidden="true">✓</b>' : ""}</a>`).join("")}</nav>`;
     document.body.appendChild(dialog);
+    const authorized=window.BOY_AUTH_CLIENT;
+    if(branchOnly&&authorized&&window.BOY_BRANCHES.operations)window.BOY_BRANCHES.operations(authorized,{mode:'branches'}).then(rows=>{
+      const stores=window.BOY_BRANCHES.merge(rows).filter(b=>b.can_enter_expenses);
+      for(const link of dialog.querySelectorAll('a[href^="expenses.html?branch="]')){
+        const code=new URL(link.href).searchParams.get('branch');
+        if(!stores.some(b=>b.code===code))link.remove();
+      }
+      for(const b of stores)if(!branches.some(x=>x.code===b.code)){
+        const link=document.createElement('a');link.textContent=b.name;link.href='expenses.html?branch='+encodeURIComponent(b.code);
+        link.onclick=e=>{if(onNavigate&&!onNavigate())e.preventDefault();};
+        dialog.querySelector('nav').append(link);
+      }
+    }).catch(()=>{});
     if (['admin','manager'].includes(window.BOY_AUTH_CONTEXT?.profile?.company_role))
       dialog.querySelector('nav').insertAdjacentHTML('beforeend',`<a href="household-expenses.html?v=20261213-unified" ${branchCode==='HOUSEHOLD'?'aria-current="page"':''}><span>⌂</span><strong>ค่าใช้จ่ายบ้าน</strong>${branchCode==='HOUSEHOLD'?'<b aria-hidden="true">✓</b>':''}</a>`);
     if (!branchOnly) dialog.querySelector('nav').insertAdjacentHTML('beforeend',`<div class="expense-nav-label">เมนูอื่น</div><a href="investments.html?branch=${encodeURIComponent(branchCode)}"><span>▤</span><strong>เงินลงทุนและโครงการ</strong></a><a href="index.html"><span>⌂</span><strong>หน้าหลัก</strong></a><a href="dashboard.html"><span>▥</span><strong>Dashboard รวม</strong></a><a href="master-data.html?entity=items"><span>▦</span><strong>ข้อมูลกลาง</strong></a><a href="reimbursements.html?v=20261214-card-clearing"><span>฿</span><strong>รอเบิกค่าใช้จ่าย</strong></a>`);

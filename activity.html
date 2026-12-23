@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ประวัติการทำรายการ · BOY</title>
+<link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261223-ops2">
+<style id="boyAuthPendingStyle">html{visibility:hidden}</style>
+<style>
+body{background:#f3f8f5;font:16px/1.55 system-ui,sans-serif;color:#183b33;margin:0}
+main{max-width:800px;margin:auto;padding:18px}h1{font-size:24px}a{color:#056951}article,section{background:white;border-radius:12px;margin:10px 0;padding:14px}
+small{display:block;color:#4c685e}input{width:100%;padding:11px;border-radius:10px;border:1px solid #d1ded8;box-sizing:border-box;font:inherit}
+details{overflow-wrap:anywhere}summary{cursor:pointer;padding:6px 0}button{background:#08775f;color:white;border:none;border-radius:10px;min-height:44px;padding:8px 14px}
+</style></head>
+<body data-require-online="1"><div id="boyAuthFallback" role="status" style="visibility:visible">กำลังตรวจสิทธิ์…</div>
+<script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script>
+<nav id="workNav" data-work-auto="more" hidden></nav>
+<main><h1>ประวัติการทำรายการ</h1>
+<section><a href="reimbursements.html">ประวัติเบิก</a> · <a href="personal-card.html">ประวัติหักบัตร</a> · <a href="stock.html">สต็อก</a></section>
+<section><details><summary>ทดลองวัดเวลาใช้งาน</summary>
+<p>เปิดเฉพาะตอนทดสอบในแท็บนี้ นับจากเริ่มกรอกรายจ่ายถึงบันทึกสำเร็จแต่ละชุด ไม่รวมชุดที่ใช้เวลาเกิน 30 นาที ไม่ส่งผลวัดไปเซิร์ฟเวอร์และไม่เก็บชื่อหรือยอดเงิน</p>
+<p id="trialResult" role="status"></p><button type="button" id="trialToggle">เริ่มวัด</button>
+<p>ลองถามคนดูสต็อกว่ามีสาขาใดต้องเติมของ และให้เจ้าของชี้ยอดล่าสุดกับยอดยืนยันภายใน 10 วินาที</p>
+</details></section>
+<p>ประวัติที่ระบบบันทึกไว้ · ล่าสุดไม่เกิน 80 รายการ</p>
+<input id="search" type="search" placeholder="ค้นหาสาขา ผู้ทำรายการ หรือรายการ" aria-label="ค้นหาประวัติ">
+<div id="rows" aria-live="polite"></div></main>
+<script src="assets/vendor/supabase-2.119.2.js"></script>
+<script src="assets/js/boy-central-config.js"></script>
+<script src="assets/js/boy-session-storage.js"></script>
+<script src="assets/js/boy-branches.js?v=20261223-ops2"></script>
+<script src="assets/js/boy-work-nav.js?v=20261223-ops2"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script>
+<script>
+(()=>{
+ const list=document.getElementById('rows'),search=document.getElementById('search');
+ const actions={settle_reimbursement:'เคลียร์ยอดเบิก',record_expense:'ลงรายจ่าย',correct_expense_line:'แก้ไขรายจ่าย',receive_purchase:'รับสินค้า',adjust_stock:'ปรับสต็อก'};
+ const names={amount:'ยอด',total_amount:'ยอดรวม',status:'สถานะ',quantity:'จำนวน',method:'วิธีชำระ',payment_method:'วิธีชำระ',description:'รายการ',line_total:'รวม',unit_price:'ราคาต่อหน่วย',name:'ชื่อ',active:'เปิดใช้งาน'};
+ const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
+ async function load(){
+  list.textContent='กำลังโหลด…';
+  try{
+   const rows=await BOY_BRANCHES.operations(BOY_AUTH_CLIENT,{mode:'audit'});
+   const toggle=document.getElementById('trialToggle');
+   function showTrial(event){
+    const result=BOY_BRANCHES.trial(event);
+    document.getElementById('trialResult').textContent=!result?(event==='start'?'เปิดวัดไม่ได้ ตรวจที่เก็บข้อมูลของเบราว์เซอร์':'ยังไม่เปิดวัด'):
+      !result.sessions?'ยังไม่มีชุดที่บันทึกเสร็จ':
+      'บันทึก '+result.sessions+' ชุด · เฉลี่ย '+Math.round(result.seconds/result.sessions)+' วินาทีต่อชุด · เปลี่ยนสาขาก่อนบันทึก '+Math.round(result.switched/result.sessions*100)+'%';
+    toggle.textContent=result?'หยุดและล้างผลวัด':'เริ่มวัด';
+    toggle.onclick=()=>showTrial(result?'stop':'start');
+   }
+   showTrial();
+   window.addEventListener('pageshow',()=>showTrial());
+   const cards=rows.map(row=>{
+    const card=node('article','');
+    card.append(node('strong',(actions[row.action]||row.action)+' · '+row.name),
+     node('small',new Date(row.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})+' · '+(row.display_name||'ไม่ระบุผู้ทำรายการ')));
+    const changes=Object.entries(row.changes||{});
+    if(changes.length){
+     const details=node('details','');details.append(node('summary','ดูสิ่งที่เปลี่ยน'));
+     for(const [k,[from,to]] of changes)details.append(node('div',names[k]+': '+(from??'—')+' → '+(to??'—')));
+     card.append(details);
+    }
+    return card;
+   });
+   search.oninput=()=>{
+    const visible=cards.filter(c=>c.textContent.toLowerCase().includes(search.value.trim().toLowerCase()));
+    list.replaceChildren(...visible);if(!visible.length)list.textContent='ไม่พบประวัติ';
+   };
+   search.oninput();
+  }catch(e){list.textContent='ตรวจสิทธิ์ผู้ดูแลและการเชื่อมต่อ ';const retry=node('button','ลองใหม่');retry.onclick=load;list.append(retry);}
+ }
+ if(window.BOY_AUTH_CONTEXT)load();else window.addEventListener('boy-auth-ready',load,{once:true});
+})();
+</script></body></html>

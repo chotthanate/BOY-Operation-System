@@ -1,5 +1,5 @@
 :root{--ink:#173b31;--muted:#74827b;--line:#dfe8e2;--green:#08765e;--soft:#edf6f1;--bg:#f3f8f5}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,select,textarea{font:inherit}button,a,input,select,summary{touch-action:manipulation}button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}[hidden]{display:none!important}a{color:var(--green)}
-html[data-finance-ready="true"] .entry-shell{visibility:visible}
+html[data-finance-ready="true"] :is(.entry-shell,dialog[open],dialog[open] :is(input,button,select)){visibility:visible}
 #draftCompare{width:min(540px,calc(100% - 28px));max-height:85dvh;overflow:auto;padding:18px;border:1px solid var(--line);border-radius:18px;color:var(--ink)}
 #draftCompare::backdrop{background:#193b3155;backdrop-filter:blur(3px)}#draftCompareVersions details{padding:10px 12px;margin:8px 0;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
 #draftCompareVersions summary{cursor:pointer;font-weight:700}#draftCompareVersions ol{max-height:30dvh;overflow:auto;padding-left:24px}#draftCompareHint{font-size:14px;color:var(--muted)}
@@ -80,3 +80,34 @@ html[data-finance-ready="true"] .entry-shell{visibility:visible}
 .history-period{margin-bottom:6px}
 .history-day-group{margin-top:18px}
 .history-day-group>header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+
+#claimsLink{margin-left:auto;padding:10px 8px;color:var(--green);font-weight:700;text-decoration:none}
+#incomeCard{padding:0}#incomeHeading{padding:8px 14px;min-height:48px}#incomeHeading>span:first-child{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#incomeHeading small{margin:0}#entryReviewSummary small{display:block;color:#37685a;margin-top:8px}
+#entryView .entry-panel{margin-bottom:10px}#entryView p:has(#expenseReceivingLink){margin:7px 0;font-size:13px}
+/* WebKit can retain the initial auth style on newly inserted cards. */
+html[data-finance-ready="true"] #entryLines .expense-card{visibility:visible}
+:is(#entryLines,#houseLines) .expense-card{margin:0 0 4px;border-radius:10px}
+:is(#entryLines,#houseLines) .entry-line-heading{padding:1px 10px}
+#houseLines .entry-line-toggle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#entryLines,#houseLines{gap:4px}
+@media(max-width:480px){
+ #entryView .entry-panel{padding:10px}
+ #entryView #incomeCard{padding:0}
+ #entryView .posted-expenses{margin:6px 0;padding:6px 0}
+ #entryView .posting-date-controls{margin-bottom:4px}
+}
+@media(max-width:959px) and (pointer:coarse){
+ body.boy-work-nav-mounted.keyboard-open #workNav{visibility:hidden}
+ body.boy-work-nav-mounted.keyboard-open .draft-dock{position:static}
+}
+.entry-line-toggle{min-height:44px;padding:5px 3px}
+.entry-line-toggle span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.draft-dock{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:8;background:#fff;border-top:1px solid #d5e6de;padding:6px 0}
+.draft-dock .entry-total{font-size:16px;margin:0 0 4px}
+.draft-dock .entry-actions{display:grid;grid-template-columns:2fr 3fr;margin:0;gap:5px}
+.draft-dock .entry-actions button{padding:8px 4px;font-size:14px;min-width:0}
+#entryLines :is(input,select),#houseLines :is(input,select){scroll-margin-block:100px 220px}
+#entryLines .entry-investment{margin:10px 0 0}
+@media(min-width:960px){.draft-dock{bottom:0;display:flex;align-items:center;justify-content:flex-end;gap:32px}.draft-dock .entry-actions{min-width:390px}}
+@media(max-height:510px){.draft-dock{position:static}}

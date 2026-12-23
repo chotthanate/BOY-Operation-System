@@ -374,7 +374,7 @@
         if (state.receiveRefresh !== request || state.loadingPage || state.saving
           || state.activeTab !== "receive" || $("#receiveDate").value !== date
           || context.data?.branch?.id !== state.branch.id) return false;
-        if (document.activeElement?.matches("#receiveList input, #receiveList select")) {
+        if ($("#weightPad[open]") || document.activeElement?.matches("#receiveList input, #receiveList select")) {
           state.receiveRefreshDeferred = true;
           return false;
         }
@@ -394,7 +394,7 @@
         }
         const history = await Promise.resolve().then(() => workflowApi.rpc("get_bigc_v2_receive_history", { target_date: date })).catch(error => ({error}));
         if (state.receiveRefresh !== request || state.loadingPage || state.saving || state.activeTab !== "receive" || $("#receiveDate").value !== date) return false;
-        if (document.activeElement?.matches("#receiveList input, #receiveList select")) {
+        if ($("#weightPad[open]") || document.activeElement?.matches("#receiveList input, #receiveList select")) {
           state.receiveRefreshDeferred = true; return false;
         }
         state.receiveHistory = history.error ? null : history.data || [];
@@ -440,7 +440,7 @@
     if (DEMO_MODE || !state.session || !state.access || !isStaffView() || !state.branch?.id
       || document.visibilityState !== "visible" || !navigator.onLine || state.loadingPage || state.saving
       || state.menuRefreshInFlight || Date.now() - state.lastMenuRefresh < 3000
-      || $(".modal:not(.hidden)")) return;
+      || $(".modal:not(.hidden), #weightPad[open]")) return;
     state.menuRefreshInFlight = true;
     state.lastMenuRefresh = Date.now();
     const branchId = state.branch.id;
@@ -449,7 +449,7 @@
         .select("menu_config,default_return_keys,version").eq("branch_id", branchId)
         .gt("version", Number(state.context?.settings?.version || 0)).maybeSingle();
       if (error || !data || branchId !== state.branch?.id || state.loadingPage || state.saving
-        || $(".modal:not(.hidden)") || Number(data.version) <= Number(state.context?.settings?.version || 0)) return;
+        || $(".modal:not(.hidden), #weightPad[open]") || Number(data.version) <= Number(state.context?.settings?.version || 0)) return;
       state.context.settings = data;
       Object.values(state.contexts).forEach((context) => { if (context) context.settings = data; });
       applyPublishedMenu(data);
@@ -755,7 +755,7 @@
   function renderRevenue() {
     $("#revenueTotal").textContent = money(number($("#cashAmount").value) + number($("#transferAmount").value) + number($("#thaiAmount").value));
     const saved = !!state.returnSaved && !state.returnEditing;
-    for (const id of ["cashAmount","transferAmount","thaiAmount"]) $("#"+id).readOnly = saved;
+    for (const id of ["cashAmount","transferAmount","thaiAmount"]) $("#"+id).readOnly = saved || $("#"+id).dataset.dotPad === "true";
     $("#returnList").inert = saved;
     $("#addReturnButton").disabled = saved;
     const time = state.returnSaved?.submitted_at ? new Date(state.returnSaved.submitted_at).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok",hour:"2-digit",minute:"2-digit"}) : "";
@@ -912,8 +912,72 @@
     }; });
   }
 
+  // iOS decides its decimal separator from the locale. Use our own dot key
+  // for weights on touch devices. Never reinterpret a thousands separator.
+  function bindWeight(input, key, title = "", moneyField = false) {
+    if (input.dataset.dotBound) return;
+    input.dataset.dotBound = "true";
+    let last = input.value;
+    input.addEventListener("input", event => {
+      if (!/^\d*(?:\.\d*)?$/.test(input.value) || !Number.isFinite(Number(input.value || 0)) && input.value !== ".") {
+        input.value = last;
+        event.stopImmediatePropagation();
+        notice("กรอกน้ำหนักด้วยตัวเลขและจุด เช่น 1000.25 ไม่ใส่เครื่องหมายคั่นหลักพัน", true);
+      } else last = input.value;
+    }, true);
+    input.addEventListener("focus", () => { last = input.value; });
+    if (!navigator.maxTouchPoints && !matchMedia("(pointer: coarse)").matches) return;
+    input.dataset.dotPad = "true";
+    input.inputMode = "none";
+    input.readOnly = true;
+    input.setAttribute("aria-haspopup", "dialog");
+    input.onclick = event => {
+      event.stopPropagation();
+      if ($("#weightPad[open]") || (moneyField && state.returnSaved && !state.returnEditing)) return;
+      const dialog = document.createElement("dialog");
+      dialog.id = "weightPad";
+      dialog.setAttribute("aria-labelledby", "weightTitle");
+      dialog.innerHTML = '<strong id="weightTitle"></strong><output aria-live="polite"></output><div></div>';
+      dialog.querySelector("strong").textContent = title || findMenu(key, state.receive[key] || state.returns[key] || {}).displayName || "น้ำหนัก";
+      const display = dialog.querySelector("output");
+      let value = input.value, fresh = true;
+      display.textContent = value || "0";
+      for (const k of ["1","2","3","4","5","6","7","8","9",".","0","⌫","ยกเลิก","ล้าง","ตกลง"]) {
+        const button = document.createElement("button");
+        button.type = "button"; button.textContent = k;
+        if (k === "⌫") button.setAttribute("aria-label","ลบหลักสุดท้าย");
+        button.onclick = () => {
+          if (k === "ยกเลิก") return dialog.close();
+          if (k === "ตกลง") {
+            if (!input.isConnected || (moneyField && state.returnSaved && !state.returnEditing)) { dialog.close(); notice("รายการเปลี่ยนแล้ว กรุณากรอกใหม่",true); return; }
+            if (moneyField && !/^\d*(?:\.\d{0,2})?$/.test(value)) {
+              display.textContent = "ยอดเงินต้องมีทศนิยมไม่เกิน 2 ตำแหน่ง";
+              return;
+            }
+            input.value = value ? String(Number(value)) : "";
+            input.dispatchEvent(new Event("input", {bubbles:true}));
+            return dialog.close();
+          }
+          if (k === "ล้าง") value = "";
+          else if (k === "⌫") value = value.slice(0,-1);
+          else {
+            if (fresh) value = "";
+            if (k === "." && value.includes(".")) return;
+            if (value.length < 14) value += k === "." && !value ? "0." : k;
+          }
+          fresh = false;
+          display.textContent = value || "0";
+        };
+        dialog.querySelector("div").append(button);
+      }
+      dialog.onclose = () => dialog.remove();
+      document.body.append(dialog); dialog.showModal();
+    };
+    input.onkeydown = e => { if (["Enter"," "].includes(e.key)) { e.preventDefault(); input.click(); } };
+  }
   function bindActualWeightEvents() {
     $$('[data-actual-weight-key]').forEach((input) => {
+      if (input.dataset.dotBound) return;
       input.onclick = (event) => event.stopPropagation();
       input.onpointerdown = (event) => event.stopPropagation();
       input.oninput = () => {
@@ -926,6 +990,7 @@
         line.quantity = actualWeight;
         saveDraft();
       };
+      bindWeight(input,input.dataset.actualWeightKey);
     });
   }
   function renderReturns() {
@@ -1005,15 +1070,18 @@
   }
   function bindQuantityEvents() {
     $$('input[data-qty-target]').forEach((input) => {
+      // Rendering the other panel must not detach an existing touch keypad.
+      if (input.dataset.dotBound) return;
       input.onclick = (event) => event.stopPropagation();
       input.onpointerdown = (event) => event.stopPropagation();
       const decimal = input.inputMode === "decimal";
       input.oninput = () => {
-        const value = decimal ? input.value.trim().replace(",", ".") : input.value;
+        const value = input.value;
         updateQuantity(input.dataset.qtyTarget, input.dataset.key, value);
         // Keep intermediate input such as "1." or ".0" intact until editing ends.
         syncQuantityViews(input.dataset.qtyTarget, input.dataset.key, value, decimal ? input : null);
       };
+      if (decimal) bindWeight(input,input.dataset.key);
       input.onblur = decimal ? () => { input.value = targetObject(input.dataset.qtyTarget)[input.dataset.key]?.quantity || ""; } : null;
     });
     $$('[data-step]').forEach((button) => {
@@ -1975,7 +2043,10 @@
   function bindStaticEvents() {
     $("#logoutSettingsButton").onclick = logoutFromSettings;
     $$(".workflow-tabs button").forEach((button) => { button.onclick = () => selectWorkflowTab(button.dataset.tab); });
-    ["cashAmount", "transferAmount", "thaiAmount"].forEach((id) => { $("#" + id).oninput = () => { renderRevenue(); saveDraft(); }; });
+    bindWeight($("#fruitCostKgPerPiece"), null, "น้ำหนักเฉลี่ยก่อนปอก (กก.)");
+    ["cashAmount", "transferAmount", "thaiAmount"].forEach((id,index) => {
+      bindWeight($("#"+id),null,["เงินสด","เงินโอน","ไทยช่วยไทย"][index],true);
+      $("#" + id).oninput = () => { renderRevenue(); saveDraft(); }; });
     $("#editSavedReturn").onclick = () => { state.returnEditing = true; renderRevenue(); if (hasReturnRevenue()) $("#cashAmount").focus(); };
     $("#reviewReturnConflict").onclick = async () => {
       try {

@@ -261,6 +261,14 @@ async function fill(page,index=0){
   const{page,errors}=await setup(browser,branch,width),today=await page.locator('#entryDate').inputValue();
   await page.locator('#incomeCard').waitFor({state:['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch)?'visible':'hidden'});
   await page.locator('[data-field="receiving_mode"]').waitFor({state:'visible'});
+  if(branch==='TAWANA'){
+   const p=await page.locator('[data-product]').first().boundingBox();
+   assert.ok(p.y+p.height<700,'product should be above draft dock');
+   await page.locator('[data-work-section="more"]').click();
+   await page.locator('#workMore a[href*="page=receipts"]').waitFor();
+   await page.locator('#workMore button').click();
+   assert.equal(await page.locator('#branchTitle').textContent(),'ทาวน่า');
+  }
   assert.equal(await page.locator('[data-field="receiving_mode"]').isDisabled(),true);
   assert.match(await page.locator('#expenseReceivingLink').getAttribute('href'),new RegExp('branch='+branch+'&page=receipts'));
   await page.locator('#entryDate').fill('2099-06-01');await page.waitForFunction(()=>BOY_FINANCE_ENTRY.state.entryDay==='2099-06-01'&&!BOY_FINANCE_ENTRY.state.switching);await fill(page);
@@ -275,6 +283,8 @@ async function fill(page,index=0){
   await page.locator('#entryToday').click();await page.waitForFunction(date=>BOY_FINANCE_ENTRY.state.entryDay===date&&!BOY_FINANCE_ENTRY.state.switching,today);
   await fill(page);await page.locator('#saveExpenses').click();await page.locator('#confirmEntrySave').click();await page.waitForFunction(()=>window.__saved.length===2);
   if(['TAWANA','BIGC-CENTRAL-PATTAYA'].includes(branch)){
+   assert.equal(await page.locator('#incomeFields').isHidden(),true);
+   await page.locator('#incomeHeading').click();
    await page.locator('#incomeCash').fill('500');
    for(const [i,note,amount] of [[0,'ค่าบริการ','125.25'],[1,'ค่าจัดส่ง','75.50']]){
     await page.locator('#addOtherIncome').click();

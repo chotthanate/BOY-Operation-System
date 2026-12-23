@@ -25,15 +25,34 @@ const navCss=fs.readFileSync(repo+'/assets/css/boy-work-nav.css','utf8');
     class Query{constructor(table){this.table=table;this.filters=[];this.single=false;this.offset=0;this.end=999999;}select(){return this;}eq(k,v){this.filters.push(r=>r[k]===v);return this;}in(k,v){this.filters.push(r=>v.includes(r[k]));return this;}order(){return this;}range(a,b){this.offset=a;this.end=b;return this;}maybeSingle(){this.single=true;return this;}abortSignal(){queryCalls.push(this.table);const rows=(fixture[this.table]||[]).filter(r=>this.filters.every(f=>f(r))).slice(this.offset,this.end+1);return Promise.resolve({data:this.single?rows[0]||null:rows,error:null});}}
     window.realSession={user:{id:'user'},access_token:'test'};window.authChecks=0;
     window.BOY_AUTH_CONTEXT=localWithSession?{user:{id:'local'},localAccess:true}:realSession;
-    window.BOY_AUTH_CLIENT={schema:()=>({from:table=>new Query(table)}),auth:{getSession:async()=>{authChecks++;return{data:{session:window.realSession}};}}};
+    window.BOY_AUTH_CLIENT={schema:()=>({from:table=>new Query(table),rpc:(name,{payload})=>({abortSignal:async()=>{
+      if(name!=='operations_view')throw Error(name);
+      if(payload.mode==='stock')return {data:[{...branches.find(b=>b.code==='BURGER'),pending:2,items:[
+        {id:'pool',code:'POOL',name:'มิกซ์เบอร์รี่',qty:5,unit:'ถุง',minimum:6},
+        {id:'zero',code:'ZERO',name:'ขนมปัง',qty:0,unit:'ชิ้น',minimum:1}]}]};
+      if(payload.mode==='movements'&&payload.item==='pool')return {data:[{quantity_delta:2,quantity_after:5,receiver:'คนรับ',
+        occurred_at:'2026-12-03T08:00:00Z',transaction_date:'2026-12-03',transaction_no:'TEST'}]};
+      throw Error('unexpected query');
+    }})}),auth:{getSession:async()=>{authChecks++;return{data:{session:window.realSession}};}}};
    },{role,mixed,localWithSession});await page.addScriptTag({content:navSource});await page.addScriptTag({content:source});
  }
+ await setup('?view=receipts');
+ await page.getByText('2 บิล ›').waitFor();
+ assert.match(await page.locator('.stock-branch-card[data-code="BURGER"]').getAttribute('href'),/branch=BURGER&page=receipts/);
  await setup();await page.waitForFunction(()=>document.querySelectorAll('.stock-branch-card').length===5);
+ await page.locator('.inventory-query').fill('ขนมปัง');
+ assert.match(await page.locator('.inventory-result').getAttribute('href'),/branch=BURGER&item=ZERO/);
+ await page.locator('.inventory-query').fill('');
+ await page.locator('button[data-kind=near]').click();
+ assert.equal(await page.locator('.inventory-result').count(),1);
  await page.getByRole('link',{name:'BG ร้านเบอร์เกอร์ ›'}).click();await page.waitForFunction(()=>document.querySelector('#stockUpdated').textContent.startsWith('อัปเดต'));
  assert.equal(await page.locator('.stock-row').count(),3); // Pool + tracked zero + retained child balance.
  const pool=page.locator('.stock-row').filter({hasText:'POOL'});
  assert.equal(await pool.locator('.stock-quantity strong').textContent(),'5');assert.equal(await pool.locator('.stock-quantity span').textContent(),'ถุง');
- await pool.locator('summary').click();assert.equal(await pool.locator('.stock-location').count(),2);
+ await pool.getByText('ประวัติเคลื่อนไหว').click();
+ await pool.getByText(/คนรับ/).waitFor();
+ assert.match(await pool.locator('.inventory-move a').getAttribute('href'),/branch=BURGER&view=history&date=2026-12-03/);
+ await pool.locator('summary').filter({hasText:'จุดเก็บ'}).click();assert.equal(await pool.locator('.stock-location').count(),2);
  assert.equal(await page.locator('#stockAdvanced').isVisible(),true);assert.match(await page.locator('#stockReceiving').getAttribute('href'),/page=receipts&work=stock/);
  await page.locator('#stockSearch').fill('ZERO');assert.equal(await page.locator('.stock-row').count(),1);assert.equal(await page.locator('.stock-quantity strong').textContent(),'0');
  await page.locator('#stockSearch').fill('ไม่พบแน่นอน');await page.getByText('ไม่พบสินค้าตามตัวกรอง').waitFor();

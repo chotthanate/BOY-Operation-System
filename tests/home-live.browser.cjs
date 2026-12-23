@@ -67,6 +67,7 @@ async function setup(browser, { width = 390, response = data, role = 'admin', ho
       window.__homeAuthReady = () => { holdAuth = false; resolve({ data: { session } }); };
     }) : Promise.resolve({ data: { session } });
     const query = async (name, payload) => {
+      if(name==='operations_view'&&payload.payload.mode==='stock')return {data:[{code:'TAWANA',items:[{qty:-1},{qty:0}]}]};
       window.__homeCalls.push({ name, payload });
       if (name !== 'get_operation_home') throw Error(`Unexpected RPC ${name}`);
       return window.__homeFailure
@@ -142,6 +143,7 @@ async function assertNoOverflow(page) {
       assert.match(tasks, /ค่าใช้จ่ายบ้าน/);
       assert.match(tasks, /5 บิล/);
       assert.match(tasks, /รอรับ/);
+      await page.locator('#home-tasks').getByText('สต็อกติดลบ').waitFor({timeout:3000});
       assert.match(await text(page, 'recent'), /ทาวน่า/);
       assert.match(await text(page, 'recent'), /ร้านเบอร์เกอร์/);
       assert.equal(await page.getByText('งานหลักของคุณ', { exact: true }).count(), 0);
@@ -213,6 +215,7 @@ async function assertNoOverflow(page) {
     assert.equal(await restricted.page.locator('#home-tasks a[href*="expenses.html"]').count(), 0);
     assert.equal(await restricted.page.getByRole('link', {name:'สต็อก',exact:true}).getAttribute('href'), 'stock.html', 'branch access is checked by the stock workspace');
     assert.deepEqual(await getDrafts(restricted.page), snapshot);
+    assert.equal(await restricted.page.locator('#home-more-menu a[href="master-data.html"]:not([hidden])').count(),0);
     assert.deepEqual(restricted.errors, []);
     await restricted.context.close();
 

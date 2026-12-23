@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f3f8f5">
   <title>Dashboard รวม | BOY Operation</title>
-  <link rel="stylesheet" href="assets/css/dashboard.css?v=20261127-work1">
-  <link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261127-work1">
+  <link rel="stylesheet" href="assets/css/dashboard.css?v=20261223-ops2">
+  <link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261223-ops2">
   <style id="boyAuthPendingStyle">html{visibility:hidden}</style>
 
 </head>
@@ -15,15 +15,16 @@
   <div class="app">
     <main>
       <header class="top">
-        <div><h1>Dashboard รวมทุกสาขา</h1><div class="sub" id="updated">กำลังเตรียมข้อมูล...</div><div class="capacity" id="capacityNote"></div></div>
+        <div><h1>Dashboard รวมทุกสาขา</h1><div class="sub" id="updated">กำลังเตรียมข้อมูล...</div></div>
         <div class="date-tools"><button class="icon" id="prevDate" aria-label="วันก่อน">‹</button><label class="date-field">วันที่<input class="date" id="dateInput" type="date"></label><button class="icon" id="nextDate" aria-label="วันถัดไป">›</button><button class="refresh" id="refreshBtn" aria-label="รีเฟรช">↻</button></div>
       </header>
       <div class="empty error" id="dashboardError" hidden></div>
-      <section class="kpis"><article class="kpi accent"><span>รายรับรวม</span><strong id="totalIncome">—</strong><small>เฉพาะยอดที่บันทึกแล้ว</small></article><article class="kpi"><span>รายจ่ายรวม</span><strong id="totalExpense">—</strong><small>รายการยืนยันแล้ว</small></article><article class="kpi"><span>คงเหลือสุทธิ</span><strong id="totalNet">—</strong><small>รายรับหักรายจ่าย</small></article><a class="kpi pending" href="reimbursements.html"><span>รอเบิกค่าใช้จ่าย</span><strong id="pendingTotal">—</strong><small>แตะเพื่อดูรายการ</small></a></section>
+      <section class="latest-sales"><div><span>ยอดขายล่าสุด</span><strong id="liveIncome">—</strong></div><span id="liveScope"></span></section>
+      <section class="kpis"><article class="kpi accent"><span>รายรับยืนยัน</span><strong id="totalIncome">—</strong><small>เฉพาะยอดที่บันทึกแล้ว</small></article><article class="kpi"><span>รายจ่ายรวม</span><strong id="totalExpense">—</strong><small>รายการยืนยันแล้ว</small></article><article class="kpi"><span>คงเหลือสุทธิ</span><strong id="totalNet">—</strong><small>รายรับหักรายจ่าย</small></article><a class="kpi pending" href="reimbursements.html"><span>รอเบิกค่าใช้จ่าย</span><strong id="pendingTotal">—</strong><small>แตะเพื่อดูรายการ</small></a></section>
       <div class="section-head"><h2>รายรับแยกตามสาขา</h2><span>แตะการ์ดเพื่อเปิด Dashboard สาขา</span></div>
       <section class="stores" id="storeGrid"><div class="empty">กำลังโหลดยอด...</div></section>
       <section class="panel month-panel">
-        <div class="section-head" style="margin:0"><div><h2>แนวโน้มทุกสาขารายเดือน</h2><span>รายรับและรายจ่ายจาก Supabase</span></div><div class="month-tools"><select class="select" id="monthSelect" aria-label="เดือน"></select><input class="date" id="yearInput" type="number" min="2024" max="2100" aria-label="ปี"></div></div>
+        <div class="section-head" style="margin:0"><div><h2>แนวโน้มทุกสาขารายเดือน</h2><span>รายรับและรายจ่ายที่บันทึกแล้ว</span></div><div class="month-tools"><select class="select" id="monthSelect" aria-label="เดือน"></select><input class="date" id="yearInput" type="number" min="2024" max="2100" aria-label="ปี"></div></div>
         <div id="monthContent">กำลังโหลดรายงานเดือน...</div>
       </section>
     </main>
@@ -33,8 +34,8 @@
   <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script>
   <script src="assets/js/boy-local-access.js?v=20260922-1"></script>
   <script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script>
-  <script src="assets/js/boy-branches.js?v=20261105-2"></script>
-  <script src="assets/js/boy-work-nav.js?v=20261127-work1"></script>
-  <script src="assets/js/dashboard.js?v=20261204-tabs1"></script>
+  <script src="assets/js/boy-branches.js?v=20261223-ops2"></script>
+  <script src="assets/js/boy-work-nav.js?v=20261223-ops2"></script>
+  <script src="assets/js/dashboard.js?v=20261223-ops2"></script>
 </body>
 </html>

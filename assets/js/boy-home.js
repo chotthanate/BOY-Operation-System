@@ -110,6 +110,10 @@
 
   function renderTasks(visible, allowLocal, fallback, householdClaims = 0) {
     const tasks = [];
+    for(const b of visible){
+      if(b.sales_source==='gpos'&&b.sales_status==='provisional'&&b.sales_at&&Date.now()-Date.parse(b.sales_at)>2700000)
+       tasks.push(row('ตรวจยอดขายค้าง',b.name,timeFormat.format(new Date(b.sales_at))+' น.',reportUrl(b.code,today()),'pending'));
+    }
     let reimbursements = 0;
     const claimBranches = [];
     for (const branch of visible) {
@@ -139,9 +143,11 @@
 
   function renderNavigation(visible) {
     const expense = $('home-expense-link');
+    let remembered;
+    try{remembered=localStorage.getItem('BOY_LAST_BRANCH:'+activeUser);}catch{}
     const editable = visible?.filter(branch => branch.can_enter_expenses);
     if (expense) expense.href = editable?.length
-      ? expenseUrl((editable.find(branch => branch.code === 'TAWANA') || editable[0]).code)
+      ? expenseUrl((editable.find(branch=>branch.code===remembered)||editable.find(branch => branch.code === 'TAWANA') || editable[0]).code)
       : 'expenses.html';
   }
 
@@ -160,6 +166,7 @@
 
   function render(data) {
     snapshot = data;
+    window.BOY_BRANCHES.merge(data.branches);
     const latest = new Map(data.branches.map(row => [row.code, row]));
     const visible = branches.flatMap(branch => latest.has(branch.code)
       ? [{ ...branch, ...latest.get(branch.code) }] : []);
@@ -239,6 +246,18 @@
           if (readError) throw readError;
           if (!result || !validDay(result.date) || !Array.isArray(result.branches) || !Array.isArray(result.recent)) throw new Error('invalid home data');
           render(result);
+          const owner=activeUser;
+          if(typeof client.schema('boy_central').rpc==='function')window.BOY_BRANCHES.operations(client,{mode:'stock'}).then(stores=>{
+            if(owner!==activeUser||snapshot!==result)return;
+            const tasks=$('home-tasks');
+            for(const [filter,label] of [['negative','สต็อกติดลบ'],['zero','สินค้าหมด']]){
+              const list=stores.filter(b=>result.branches.some(x=>x.code===b.code)).flatMap(b=>b.items.filter(i=>filter==='zero'?i.qty===0:i.qty<0));
+              if(list.length){
+                tasks.querySelector('.home-empty')?.remove();
+                tasks.append(row(label,'ทุกสาขา',list.length+' รายการ','stock.html?filter='+filter,'pending'));
+              }
+            }
+          }).catch(()=>{});
         } finally { clearTimeout(timer); }
       } catch (_) {
         // Clear amounts instead of presenting stale or partial data as today's.
@@ -253,6 +272,7 @@
 
   const ready = context => {
     authContext = context;
+    window.BOY_BRANCHES.filterMenu(document,context);
     activeUser = context?.user?.id;
     openMore();
     void refresh(true);

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f3f8f5"><title>ค่าใช้จ่ายบ้าน | BOY Operations</title>
-<link rel="stylesheet" href="assets/css/finance-entry.css?v=20261212-expense-edit">
+<link rel="stylesheet" href="assets/css/finance-entry.css?v=20261223-ops2">
 <link rel="stylesheet" href="assets/css/expense-app.css?v=20261121-expense1">
 <style id="boyAuthPendingStyle">html{visibility:hidden}</style>
 <style>
@@ -19,8 +19,8 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 .house-dates{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 14px}
 .house-dates input,.house-dates select{min-height:44px;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
 #houseDraftDays button{margin:0 5px 8px 0}.house-status{font-size:14px}
-</style></head>
-<body data-require-online="1">
+</style><link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261223-ops2"></head>
+<body data-require-online="1"><nav id="workNav" hidden></nav><script src="assets/js/boy-work-nav.js?v=20261223-ops2"></script>
 <div id="boyAuthFallback" role="status">กำลังตรวจสอบการเข้าใช้…</div>
 <script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script>
 <header class="entry-header"><strong class="entry-task-name">รายจ่าย</strong><button id="houseBranchMenu" class="entry-branch-picker" type="button" data-expense-menu aria-haspopup="dialog" aria-controls="expenseNavigation" aria-expanded="false">สาขา: <strong>ค่าใช้จ่ายบ้าน</strong> ⌄</button></header>
@@ -40,9 +40,11 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
    <button id="openHouseCategory" type="button" class="entry-secondary">＋ เพิ่มประเภท</button>
   </details>
   <h2 class="new-expense-heading">รายการใหม่</h2>
-  <form id="houseForm"><div id="houseLines"></div><div id="houseDraftTotal" class="entry-total"></div>
+  <small id="houseSync" role="status"></small>
+  <section id="houseConflict" class="entry-notice" hidden><p id="houseCompare"></p><button type="button" id="houseUseCloud" class="entry-secondary">เก็บสำเนาแล้วใช้ร่างฐานกลาง</button><button type="button" id="houseUseLocal" class="entry-secondary">ใช้ร่างในเครื่อง</button></section>
+  <form id="houseForm"><div id="houseLines"></div><div class="draft-dock"><div id="houseDraftTotal" class="entry-total"></div>
    <div class="entry-actions"><button id="addHouseLine" class="entry-secondary" type="button">＋ เพิ่มรายการ</button><button id="saveHouseExpense" class="entry-primary" type="submit">บันทึกรายจ่ายบ้าน</button></div>
-  </form>
+  </div></form>
  </section>
  <section id="houseHistory" class="entry-panel" hidden>
   <div class="house-heading"><h2>ประวัติรายจ่ายบ้าน</h2><div class="history-period" aria-label="เดือนรายจ่าย">
@@ -78,7 +80,7 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
  <div class="entry-actions"><button id="closeHouseEdit" class="entry-secondary" type="button">ยกเลิก</button><button id="confirmHouseEdit" class="entry-primary" type="submit">บันทึกการแก้ไข</button></div></form>
 </dialog>
 <script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js"></script>
-<script src="assets/js/boy-branches.js?v=20261122-entry1"></script><script src="assets/js/expense-app.js?v=20261213-unified"></script>
+<script src="assets/js/boy-branches.js?v=20261223-ops2"></script><script src="assets/js/expense-app.js?v=20261223-ops2"></script>
 <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script>
-<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261213-unified"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261223-ops2"></script>
 </body></html>

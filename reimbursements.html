@@ -40,7 +40,8 @@
 .card-offset-link{display:inline-block;padding:7px 0;color:inherit}
 [hidden]{display:none!important}
 </style>
-<style id="boyAuthPendingStyle">html{visibility:hidden}</style></head><body data-require-online="1"><div id="boyAuthFallback" role="status" style="visibility:visible;position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:24px;background:#f3f8f5;color:#193d34;font:16px system-ui;text-align:center"><div><p>กำลังเปิดหน้า…</p><button type="button" onclick="location.reload()" style="min-height:44px;padding:10px 22px;border:0;border-radius:12px;background:#08735e;color:white;font:inherit">ลองใหม่</button></div></div><script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script><main class="wrap"><header class="top"><button class="back" onclick="location.href='index.html'">‹</button><div><h1>รอเบิกค่าใช้จ่าย</h1></div><button id="reloadBtn" class="back" onclick="load()" aria-label="โหลดรายการใหม่">↻</button></header><section class="summary"><div class="stat"><span>ยอดรอเบิก</span><strong id="total">—</strong></div><div class="stat"><span>รายการรอเบิก</span><strong id="count">—</strong></div></section><p id="settlementStatus" role="status" hidden></p><section class="list" id="list" aria-label="รายการรอเบิกแยกตามสาขา"><div class="empty">กำลังโหลดรายการ...</div></section><div class="bar"><button class="select-all" onclick="toggleAll()">เลือกทั้งหมด</button><button class="settle" id="settleBtn" onclick="settleSelected()" disabled>เคลียร์รายการที่เลือก</button></div></main>
+<style>.bar{flex-wrap:wrap;bottom:calc(66px + env(safe-area-inset-bottom));z-index:5}#claimPreview{width:100%;font-weight:bold;font-size:14px;color:#095c4b}.bill-heading{min-height:44px}@media(min-width:960px){.bar{bottom:8px}}</style>
+<style id="boyAuthPendingStyle">html{visibility:hidden}</style><link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261223-ops2"></head><body data-require-online="1"><nav id="workNav" hidden data-work-auto="more"></nav><script src="assets/js/boy-work-nav.js?v=20261223-ops2"></script><div id="boyAuthFallback" role="status" style="visibility:visible;position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;padding:24px;background:#f3f8f5;color:#193d34;font:16px system-ui;text-align:center"><div><p>กำลังเปิดหน้า…</p><button type="button" onclick="location.reload()" style="min-height:44px;padding:10px 22px;border:0;border-radius:12px;background:#08735e;color:white;font:inherit">ลองใหม่</button></div></div><script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script><main class="wrap"><header class="top"><button class="back" onclick="location.href='index.html'">‹</button><div><h1>รอเบิกค่าใช้จ่าย</h1></div><button id="reloadBtn" class="back" onclick="load()" aria-label="โหลดรายการใหม่">↻</button></header><section class="summary"><div class="stat"><span>ยอดรอเบิก</span><strong id="total">—</strong></div><div class="stat"><span>รายการรอเบิก</span><strong id="count">—</strong></div></section><p id="settlementStatus" role="status" hidden></p><section class="list" id="list" aria-label="รายการรอเบิกแยกตามสาขา"><div class="empty">กำลังโหลดรายการ...</div></section><div class="bar"><div id="claimPreview" aria-live="polite" hidden></div><button class="select-all" onclick="toggleAll()">เลือกทั้งหมด</button><button class="settle" id="settleBtn" onclick="settleSelected()" disabled>เคลียร์รายการที่เลือก</button></div></main>
 <dialog id="settlementDialog" aria-labelledby="settlementTitle">
  <h2 id="settlementTitle">ยืนยันเคลียร์ยอดเบิก</h2><p id="settlementCount"></p>
  <dl class="settlement-totals">
@@ -87,7 +88,7 @@ async function bounded(request){let timer;try{return await Promise.race([request
 async function loadHousehold(){
  householdRows=[];householdTotal=0;householdError='';
  try{const data=await bounded(api('household'));
-  householdRows=(data.entries||[]).map(r=>({id:'home:'+r.id,household_id:r.id,revision:r.revision,
+  householdRows=(data.entries||[]).map(r=>({id:'home:'+r.id,household_id:r.id,revision:r.revision,own_claim:r.own_claim===true,
    branch_id:householdBranch,branch_name:householdName,total_amount:r.amount,transaction_date:r.expense_date,can_settle:true,
    lines:[{description:r.description,amount:r.amount}]}));householdTotal=cents(data.total);}
  catch(e){if(e.code!=='42501'||['admin','manager'].includes(window.BOY_AUTH_CONTEXT?.profile?.company_role))householdError='โหลดรายการรอเบิกของบ้านไม่สำเร็จ';}
@@ -129,7 +130,7 @@ function billLines(row){return Array.isArray(row.lines)?row.lines:(row.descripti
 function renderBill(row){
  const lines=billLines(row),date=esc(dateText(row.transaction_date));
  return `<article class="item"><label class="bill-heading"><input type="checkbox" value="${esc(row.id)}" ${row.can_settle?'':'disabled'} onchange="updateButton()" aria-label="เลือกบิล ${esc(row.branch_name)} ${date} ยอด ${money(row.total_amount)} บาท"><span class="bill-date">${date}</span><small>${lines.length} รายการ</small><strong>฿${money(row.total_amount)}</strong></label>
- <ul class="bill-lines">${lines.map(line=>`<li><div class="bill-line"><div class="line-copy">${esc(line.description||'ค่าใช้จ่าย')}<time class="line-date" datetime="${esc(row.transaction_date)}">${date}</time>${line.supplier?`<div class="line-detail">ซื้อจาก ${esc(line.supplier)}</div>`:''}${line.note?`<div class="line-detail">${esc(line.note)}</div>`:''}</div><strong class="line-amount">${line.amount==null?'—':'฿'+money(line.amount)}</strong></div></li>`).join('')}</ul>${row.note?`<p class="bill-note">${esc(row.note)}</p>`:''}</article>`;
+ <ul class="bill-lines">${lines.map(line=>`<li><div class="bill-line"><div class="line-copy">${esc(line.description||'ค่าใช้จ่าย')}${line.supplier?`<div class="line-detail">ซื้อจาก ${esc(line.supplier)}</div>`:''}${line.note?`<div class="line-detail">${esc(line.note)}</div>`:''}</div><strong class="line-amount">${line.amount==null?'—':'฿'+money(line.amount)}</strong></div></li>`).join('')}</ul>${row.note?`<p class="bill-note">${esc(row.note)}</p>`:''}</article>`;
 }
 function render(){
  const lineCount=summary.line_count??rows.reduce((sum,r)=>sum+billLines(r).length,0),bills=summary.count??rows.length;
@@ -181,9 +182,10 @@ function calcOffset(ids,cards){
  const homeGross=householdRows.filter(r=>ids.includes(r.id)).reduce((n,r)=>n+cents(r.total_amount),0);
  const gross=shopGross+homeGross;
  const credit=cardRows.filter(r=>cards.includes(r.id)).reduce((n,r)=>n+cents(r.remaining),0);
- const offset=Math.min(shopGross,credit);
+ const own=ids.length>0&&ids.every(id=>[...rows,...householdRows].some(r=>r.id===id&&r.own_claim===true));
+ const offset=own?Math.min(gross,credit):0;
  return {gross:gross/100,shopGross:shopGross/100,homeGross:homeGross/100,offset:offset/100,net:(gross-offset)/100,
-  own:picked.length>0&&picked.every(r=>r.own_claim===true)};
+  own};
 }
 function cardAllocations(cards,offset){
  let left=cents(offset);const allocated=[];
@@ -208,9 +210,14 @@ function showCardAllocations(allocations){
 }
 function updateButton(){
  const ids=selected(),n=ids.length,cards=cardSelection(),p=pendingCard(),{own}=calcOffset(ids,cards);
- const mixedWithCard=!own&&cards.length>0&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true);
+ const mixedWithCard=!own&&cards.length>0&&[...rows,...householdRows].some(r=>ids.includes(r.id)&&r.own_claim===true);
  settleBtn.disabled=!started||cardBusy||preparing||!n||n>100||!!p||mixedWithCard||(own&&cardEnabled&&(!cardReady||cards.length>100));
- settleBtn.textContent=n>100?'เลือกได้ครั้งละไม่เกิน 100 บิล':n?'เคลียร์ '+n+' บิล':'เคลียร์บิลที่เลือก';
+ settleBtn.textContent=n>100?'เลือกได้ครั้งละไม่เกิน 100 บิล':n?'ตรวจยอด '+n+' บิล':'เคลียร์บิลที่เลือก';
+ const preview=document.querySelector('#claimPreview'), quote=calcOffset(ids,cards);
+ preview.hidden=!n;
+ const boxes=[...document.querySelectorAll('#list input:not(:disabled)')];
+ document.querySelector('.bar .select-all').textContent=boxes.length&&boxes.slice(0,100).every(x=>x.checked)?'ยกเลิกเลือก':boxes.length>100?'เลือก 100 บิลแรก':'เลือกทั้งหมด';
+ preview.textContent='ยอดเบิก ฿'+money(quote.gross)+(own&&cardEnabled&&!cardReady?' · '+(cardFailed?'ตรวจยอดบัตรไม่ได้':'กำลังตรวจยอดบัตร…'):mixedWithCard?' · แยกบิลต่างบัญชี':!own&&cards.length?' · บิลต่างบัญชี ไม่หักบัตร':' · หัก ฿'+money(quote.offset)+' · สุทธิ ฿'+money(quote.net));
  const totals=document.querySelector('#cardOffsetTotals');
  totals.hidden=!preparing&&!p&&!mixedWithCard&&!(n&&own&&cardEnabled&&!cardReady)&&!(n&&own&&cards.length>100);
  totals.textContent=preparing?'กำลังตรวจยอดบัตรเครดิตล่าสุด…':p?'มีคำขอเคลียร์ยอดรอยืนยัน':mixedWithCard?'เลือกเฉพาะบิลของบัญชีนี้เพื่อหักบัตร หรือเอาติ๊กยอดบัตรออกถ้าไม่ต้องการหักรอบนี้':!cardReady?(cardFailed?'โหลดยอดบัตรไม่สำเร็จ กรุณากดโหลดใหม่ก่อนเคลียร์':'กำลังตรวจยอดบัตรเครดิต…'):'เลือกยอดบัตรได้ไม่เกิน 100 รายการต่อครั้ง';
@@ -224,7 +231,7 @@ async function settleSelected(){
  const pending=pendingCard(),ids=pending?[...pending.payment_ids,...(pending.household_claims||[]).map(x=>'home:'+x.id)]:selected();
  if(!pending&&settleBtn.disabled)return;
  const {own}=calcOffset(ids,[]);
- if(!pending&&cardEnabled&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true)){
+ if(!pending&&cardEnabled&&[...rows,...householdRows].some(r=>ids.includes(r.id)&&r.own_claim===true)){
   preparing=true;updateButton();
   try{await loadCardChoices();}
   finally{preparing=false;updateButton();}
@@ -238,13 +245,12 @@ async function settleSelected(){
  if(!pending&&amounts.offset<=0)cards.length=0;
  const picked=new Map(rows.filter(row=>ids.includes(row.id)).map(row=>[row.id,cents(row.total_amount)]));
  const homes=householdRows.filter(r=>ids.includes(r.id));
- const checkCard=cardEnabled&&rows.some(r=>ids.includes(r.id)&&r.own_claim===true);
+ const checkCard=cardEnabled&&[...rows,...householdRows].some(r=>ids.includes(r.id)&&r.own_claim===true);
  review={ids,cards,amounts,pending,picked,homes,checkCard,quoteKey:cardQuoteKey(pickedCards)};
  showCardAllocations(pending?[]:cardAllocations(cards,amounts.offset));
  openSettlementReview(amounts,pending?'ตรวจผลการเคลียร์ยอดเดิม':'ยืนยันเคลียร์ยอดเบิก',ids.length+' บิล',
   pending?'ตรวจคำขอเดิม ระบบจะไม่หักยอดซ้ำ':
-  (!own&&ids.some(id=>!id.startsWith('home:'))&&pickedCards.length?'ไม่หักบัตรกับบิลของบัญชีอื่น · ':
-   homes.length&&pickedCards.length?'ยอดบัตรไม่หักจากรายการบ้าน · ':
+  (!own&&pickedCards.length?'ไม่หักบัตรกับบิลของบัญชีอื่น · ':
    own&&cardRows.some(r=>Number(r.remaining)>0)&&!pickedCards.length?'ไม่ได้เลือกยอดบัตรสำหรับรอบนี้ · ':'')+
   'กดยืนยันเมื่อชำระยอดสุทธิแล้ว ระบบไม่โอนเงินให้',pending?'ตรวจผล':'ยืนยันเคลียร์ยอด');
 }

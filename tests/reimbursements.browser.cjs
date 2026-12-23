@@ -11,7 +11,7 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
     if(window.__failCardRead)return{error:{message:'โหลดไม่ได้'}};
     return{data:{rows:__used||!__cardBalance?[]:[{id:'fixture-card',description:'ของส่วนตัว',purchase_date:'2026-11-18',remaining:__cardBalance}]}};
    }
-   if(name==='get_household_reimbursements')return{data:{entries:window.__houseSettled?[]:[{id:'home-claim',description:'ค่าซ่อมบ้าน',amount:300,expense_date:'2026-11-21',revision:4}],total:window.__houseSettled?0:300}};
+   if(name==='get_household_reimbursements')return{data:{entries:window.__houseSettled?[]:[{id:'home-claim',own_claim:true,description:'ค่าซ่อมบ้าน',amount:300,expense_date:'2026-11-21',revision:4}],total:window.__houseSettled?0:300}};
    if(name==='settle_combined_reimbursements'){const p=args.payload;
     if(window.__failCardOnce){window.__failCardOnce=false;return{error:{message:'ไม่ได้รับคำตอบจากฐานกลาง'}};}
     window.__houseSettled=true;window.__settled.push(...p.payment_ids);window.__used=!!p.card_ids.length;
@@ -44,13 +44,18 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  assert.equal(await page.locator('#settlementNet').textContent(),'฿300.00');
  await page.locator('#cancelSettlement').click();
  assert.equal(await page.evaluate(()=>__settled.length),0);
+ await page.evaluate(()=>{__cardBalance=6000;});
+ await page.locator('#settleBtn').click();
+ assert.equal(await page.locator('#settlementOffset').textContent(),'฿300.00');
+ assert.equal(await page.locator('#settlementNet').textContent(),'฿0.00');
+ await page.locator('#cancelSettlement').click();
  const south=page.getByRole('region',{name:'BigC พัทยาใต้'});
  const southBill=south.locator('.item').filter({hasText:'Track light 8'});
  assert.equal(await south.getByRole('heading',{name:'BigC พัทยาใต้'}).count(),1);
  assert.equal(await south.locator('.branch-total').textContent(),'฿5,592.00');
  assert.match(await south.locator('.item').first().textContent(),/ค่าขนส่ง/);
  assert.equal(await southBill.locator('.bill-lines li').count(),3);
- assert.equal(await southBill.locator('time[datetime="2026-11-18"]').count(),3);
+ assert.match(await southBill.locator('.bill-date').textContent(),/18/);
  assert.deepEqual(await southBill.locator('.line-amount').allTextContents(),['฿1,200.00','฿350.00','฿3,942.00']);
  assert.match(await southBill.locator('.line-detail').textContent(),/ร้าน A & B/);
  assert.ok(await southBill.locator('.line-copy').first().evaluate(e=>e.getBoundingClientRect().width)>=130);
@@ -62,11 +67,11 @@ const {chromium,webkit}=require(process.env.PLAYWRIGHT_MODULE||'playwright'),roo
  await page.locator('#settleBtn').click();
  const detail=page.locator('#settlementCardDetails');
  await detail.locator('summary').click();
- assert.match(await detail.locator('summary').textContent(),/หักยอดใช้บัตรเครดิต.*฿5,492.00/);
+ assert.match(await detail.locator('summary').textContent(),/หักยอดใช้บัตรเครดิต.*฿5,792.00/);
  assert.equal(await page.locator('#settlementOffsetStaticRow').isHidden(),true);
- assert.equal(await page.locator('#settlementOffset').textContent(),'฿5,492.00');
- assert.match(await detail.textContent(),/ของส่วนตัว.*หักบางส่วนจาก ฿6,000.00.*฿5,492.00/);
- assert.equal(await page.locator('#settlementNet').textContent(),'฿300.00','card never reduces the household portion');
+ assert.equal(await page.locator('#settlementOffset').textContent(),'฿5,792.00');
+ assert.match(await detail.textContent(),/ของส่วนตัว.*หักบางส่วนจาก ฿6,000.00.*฿5,792.00/);
+ assert.equal(await page.locator('#settlementNet').textContent(),'฿0.00','card covers the household portion too');
  await page.locator('#cancelSettlement').click();
  await page.evaluate(()=>{__cardBalance=2000;});
  await page.locator('#settleBtn').click();

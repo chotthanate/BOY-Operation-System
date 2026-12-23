@@ -16,6 +16,11 @@ const root=path.resolve(__dirname,'..');
     window.BOY_AUTH_CONTEXT={user:{id:'fixture'},profile:{company_role:'admin'}};
     window.BOY_AUTH_CLIENT={schema:()=>({rpc:(name,args)=>({abortSignal:async()=>{
      __calls.push({name,args});
+     if(name==='household_draft'){
+      const d=args.payload;window.__cloud??={};let row=__cloud[d.date]??={revision:0,lines:[]};
+      if(d.lines){if(d.revision!==row.revision)return{error:{message:'ร่างเปลี่ยนแล้ว',code:'P0001'}};row.lines=d.lines;row.revision++;}
+      return {data:structuredClone(row)};
+     }
      if(name==='get_household_workspace'){const entries=__entries.filter(x=>args.monthly?x.expense_date.slice(0,7)===args.target_date.slice(0,7):x.expense_date===args.target_date);
       return{data:{entries,total:entries.reduce((s,x)=>s+Number(x.amount),0),items:__items,categories:__categories}};}
      if(name==='get_household_reimbursements'){const entries=__entries.filter(x=>x.payment_method==='reimbursement_pending'&&!x.reimbursed_at);
@@ -26,6 +31,7 @@ const root=path.resolve(__dirname,'..');
      if(name==='add_household_category'){const item={id:'cat-'+__categories.length,...args.payload};__categories.push(item);return{data:item};}
      if(name==='write_household_workspace'){if(__failOnce){__failOnce=false;return{error:{message:'ยังไม่ได้รับการยืนยัน'}};}
       const p=args.payload;
+      if(!p.edit_id){const draft=__cloud[p.expense_date];if(draft.revision!==p.draft_revision)throw Error('stale draft');draft.lines=[];draft.revision++;}
       if(p.edit_id){const target=__entries.find(x=>x.id===p.edit_id);Object.assign(target,p.lines[0],{expense_date:p.expense_date,revision:target.revision+1});}
       else p.lines.forEach(row=>__entries.push({...row,id:'home-'+__entries.length,revision:0,expense_date:p.expense_date}));
       return{data:{status:'success'}};}

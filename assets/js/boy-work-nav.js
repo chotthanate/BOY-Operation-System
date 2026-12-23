@@ -36,6 +36,51 @@
     return 'dashboard.html';
   }
 
+  async function showMore(branch, beforeLeave) {
+    if (document.querySelector('#workMore')) return;
+    const dialog=document.createElement('dialog');
+    dialog.id='workMore';
+    dialog.setAttribute('aria-label','เพิ่มเติม');
+    dialog.innerHTML='<form method="dialog"><strong>เพิ่มเติม</strong><button aria-label="ปิดเมนูเพิ่มเติม">×</button></form><div>กำลังโหลด…</div>';
+    document.body.append(dialog);
+    dialog.onclose=()=>dialog.remove();
+    dialog.showModal();
+    const box=dialog.querySelector('div');
+    try {
+      // Keep one authoritative menu in the home page, including staff-specific links.
+      const response=await fetch('index.html?v=20261223-ops',{signal:AbortSignal.timeout(8000)});
+      if (!response.ok) throw Error();
+      const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+      const groups=doc.querySelectorAll('.home-menu-list section');
+      if(!groups.length)throw Error();
+      box.replaceChildren();
+      for(const group of groups){
+        const role=window.BOY_AUTH_CONTEXT?.profile?.company_role;
+        const links=[...group.querySelectorAll('a')].filter(item=>!item.dataset.scope||role==='admin'||(role==='manager'&&item.dataset.scope==='manager'));
+        if(!links.length)continue;
+        const title=document.createElement('h3');title.textContent=group.querySelector('h3').textContent;box.append(title);
+        for(const item of links){
+          const href=new URL(item.getAttribute('href'),location.href);
+          if(href.origin!==location.origin)continue;
+          if(branch&&branch!=='HOUSEHOLD'&&href.searchParams.get('view')==='receipts'){
+            href.pathname=href.pathname.replace(/stock\.html$/,'burger.html');
+            href.search='?'+new URLSearchParams({branch,page:'receipts',work:'stock',online:'1'});
+          }
+          const link=document.createElement('a');link.href=href.href;link.textContent=item.textContent;
+          if(item.target==='_blank'){link.target='_blank';link.rel='noopener';}
+          else link.onclick=async e=>{
+            e.preventDefault();
+            if(!beforeLeave||await beforeLeave(e,link)!==false){dialog.close();location.assign(link.href);}
+          };
+          box.append(link);
+        }
+      }
+      const home=document.createElement('a');home.href='index.html#more';home.textContent='จัดการการเข้าสู่ระบบ';
+      home.onclick=async e=>{e.preventDefault();if(!beforeLeave||await beforeLeave(e,home)!==false)location.assign(home.href);};
+      box.append(home);
+    }catch{box.textContent='เปิดเมนูไม่ได้ กรุณาปิดแล้วลองอีกครั้ง';}
+  }
+
   function mount(target, { active, branch = null, dashboardHref, onNavigate } = {}) {
     const nav = typeof target === 'string' ? document.querySelector(target) : target;
     if (!nav) return null;
@@ -67,7 +112,7 @@
     const previous = handlers.get(nav);
     if (previous) nav.removeEventListener('click', previous);
     handlers.delete(nav);
-    if (typeof onNavigate !== 'function') return nav;
+    // More is available even on pages without a draft guard.
 
     let pending = false;
     const handle = async event => {
@@ -75,6 +120,8 @@
       if (event.defaultPrevented || event.button !== 0 || !link || link.parentElement !== nav
         || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
         || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+      if(link.dataset.workSection==='more'){event.preventDefault();void showMore(branch,onNavigate);return;}
+      if(typeof onNavigate!=='function')return;
       event.preventDefault();
       if (pending) return;
       pending = true;
@@ -99,4 +146,25 @@
   }
 
   window.BOY_WORK_NAV = Object.freeze({ mount });
+  // Do not move buttons on focus/blur; wait for the actual on-screen keyboard.
+  window.visualViewport?.addEventListener('resize',()=>{
+    document.body.classList.toggle('keyboard-open',window.innerHeight-window.visualViewport.height>140);
+  });
+  document.addEventListener('input',event=>{
+    if(event.target.closest('#entryLines,#houseLines'))window.BOY_BRANCHES?.trial?.('type');
+  });
+  document.addEventListener('click',event=>{
+    const link=event.target.closest('#expenseNavigation a:not([aria-current])');
+    if(link&&!event.defaultPrevented)window.BOY_BRANCHES?.trial?.('switch');
+  });
+  const auto=document.querySelector('[data-work-auto]');
+  if(auto && !new URLSearchParams(location.search).has('quick'))mount(auto,{active:auto.dataset.workAuto});
+  // The browser handles normal page returns. Restore scroll after asynchronous lists on uncached returns.
+  window.addEventListener('pagehide',()=>{try{history.replaceState({...history.state,boyY:scrollY},'');}catch{}});
+  if(performance.getEntriesByType('navigation')[0]?.type==='back_forward'&&history.state?.boyY){
+    const y=history.state.boyY;
+    let tries=0;
+    const timer=setInterval(()=>{if(window.scrollY>=y||++tries>24)return clearInterval(timer);if(document.documentElement.scrollHeight>=innerHeight+y){window.scrollTo(0,y);clearInterval(timer);}},90);
+    for(const name of ['pointerdown','wheel','keydown'])window.addEventListener(name,()=>clearInterval(timer),{once:true});
+  }
 })();

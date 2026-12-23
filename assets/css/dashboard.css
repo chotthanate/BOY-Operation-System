@@ -13,3 +13,17 @@ main{width:100%;max-width:1420px;margin:auto;padding:26px}.top{display:flex;just
 @media(max-width:900px){main{padding:18px}.grid-main{grid-template-columns:1fr}.top{flex-wrap:wrap}}
 @media(max-width:600px){main{padding:14px 12px 28px}.top{display:block}.top h1{font-size:23px}.dashboard-filters,body[data-dashboard-mode="all"] .date-tools{margin-top:14px}.dashboard-filters,.date-tools{display:grid}.date,.dashboard-branch-field .select{width:100%}.refresh{width:44px;padding:0}body[data-dashboard-mode="all"] .date-tools{grid-template-columns:44px minmax(0,1fr) 44px 44px}body[data-dashboard-mode="branch"] .date-tools{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px}.stores{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr);gap:7px}.kpi{padding:12px}.kpi strong{font-size:18px}.store{padding:15px}.store-total{font-size:24px}.grid-2,.grid-3{grid-template-columns:1fr}.month-summary{grid-template-columns:repeat(2,1fr)}.bar-row{grid-template-columns:72px 1fr 74px}.chart{height:190px}.chart-col:nth-child(n+9) small{display:none}.breakdown-row{grid-template-columns:minmax(80px,1fr) 1fr auto}}
 .store-gpos{display:block;color:#40665a;font-size:12px}.store-gpos.stale,.gpos-stale small{color:#a13c28}
+
+.latest-sales{margin:14px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px;border-radius:16px;background:#0a6957;color:#fff}
+.latest-sales strong{display:block;font-size:24px}.latest-sales>span{text-align:right;font-size:13px}
+.store .split[hidden]{display:none}#reportExpenses{display:inline-block;padding:12px 0;color:#075d50}#reportExpenses[hidden]{display:none}
+@media(max-width:650px){
+ #storeGrid{display:grid;grid-template-columns:1fr;gap:6px}
+ #storeGrid .store{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;padding:10px 12px;align-items:center;min-height:0}
+ #storeGrid .store-total{font-size:18px;margin:0;text-align:right}
+ #storeGrid .store .split,#storeGrid .go{display:none}
+ #storeGrid .store-foot,#storeGrid .store-gpos{grid-column:1/-1;padding:0;border:0;margin:0}
+ .data-table{min-width:0;table-layout:fixed}.data-table :is(th,td){padding:9px 5px;white-space:normal;overflow-wrap:anywhere;font-size:12px}
+ .data-table :is(th,td):first-child{width:24%}.data-table:has(#productRows) :is(th,td):first-child{width:7%}
+ .data-table:has(#productRows) :is(th,td):nth-child(2){width:34%}
+}

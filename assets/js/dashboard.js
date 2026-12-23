@@ -15,13 +15,12 @@
   const paymentNames = { cash: "เงินสด", transfer: "เงินโอน", government: "ไทยช่วยไทย", other: "อื่น ๆ", employee_tab: "พนักงานเซ็น" };
   const channelNames = { store: "หน้าร้าน", walk_in: "หน้าร้าน", dine_in: "รับประทานที่ร้าน", delivery: "เดลิเวอรี", online: "ออนไลน์", takeaway: "ซื้อกลับ", other: "อื่น ๆ" };
   const gposBranch = "BIGC-CENTRAL-PATTAYA";
-  const branchMeta = {
-    TAWANA: { name: "ทาวน่า", color: "#0b876b", soft: "#e8f6f0" },
-    "BIGC-CENTRAL-PATTAYA": { name: "BigC พัทยากลาง", color: "#b88812", soft: "#fff5d4" },
-    "BIGC-SOUTH-PATTAYA": { name: "BigC พัทยาใต้", color: "#0b8068", soft: "#e8f5ef" },
-    BURGER: { name: "ร้านเบอร์เกอร์", color: "#ef6c4d", soft: "#fff0e9" },
-    GRILL: { name: "ร้านเนื้อย่าง", color: "#7d3f31", soft: "#f5e8e3" }
-  };
+  const colors={TAWANA:'#0b876b',BURGER:'#d85838',GRILL:'#7d3f31',[gposBranch]:'#966b09'};
+  const branchMeta=Object.create(null);
+  function setBranches(rows){
+    for(const b of rows)branchMeta[b.code]={name:b.name,color:colors[b.code]||'#0b8068',soft:'#edf6f2'};
+  }
+  setBranches(window.BOY_BRANCHES.all);
   const dashboardOverview = date => `dashboard.html?${new URLSearchParams({ date })}`;
   const dashboardDetail = (branch, from, to, date) => `branch-dashboard.html?${new URLSearchParams({ branch, from, to, date })}`;
   const validDate = value => {
@@ -76,19 +75,14 @@
     if (target) target.hidden = true;
   }
 
-  async function loadCapacity() {
-    const note = $("#capacityNote");
-    if (!note) return;
-    try {
-      const data = await cachedRpc("get_system_capacity_snapshot", {}, 24*60*60*1000);
-      const used = Number(data.database_bytes || 0) / 1024 / 1024;
-      const limit = Number(data.free_limit_bytes || 0) / 1024 / 1024;
-      note.className = `capacity ${data.level || "ok"}`;
-      note.textContent = `ฐานข้อมูล ${used.toFixed(1)} / ${limit.toFixed(0)} MB (${Number(data.used_percent || 0).toFixed(1)}%)`;
-    } catch (_) { note.textContent = ""; }
+  async function todaySnapshot(date){
+    if(date!==localDate(new Date())||!client.rpc)return null;
+    try{
+      const {data,error}=await client.rpc('get_operation_home').abortSignal(AbortSignal.timeout(7000));
+      return !error&&data?.date===date&&Array.isArray(data.branches)?data:null;
+    }catch{return null;}
   }
-
-  function renderAllDaily(data, gpos) {
+  function renderAllDaily(data, gpos, snapshot) {
     const totals = data.totals || {};
     $("#totalIncome").textContent = money(totals.income);
     $("#totalExpense").textContent = money(totals.expense);
@@ -96,14 +90,36 @@
     $("#pendingTotal").textContent = money(totals.pending_reimbursement);
     $("#updated").textContent = `${thaiDate(data.date)} · อัปเดต ${new Date(data.generatedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}`;
     const returned = new Map((data.branches || []).map((branch) => [branch.code, branch]));
-    const rows = Object.entries(branchMeta).map(([code, meta]) => returned.get(code) || { code, name: meta.name, income: 0, cash: 0, transfer: 0, government: 0, expense: 0, net: 0 });
-    $("#storeGrid").innerHTML = rows.length ? rows.map((branch) => {
+    const rows=window.BOY_BRANCHES.merge(data.branches||[]).map(b=>({...returned.get(b.code),name:b.name}));
+    const sources=new Map((snapshot?.branches||[]).map(b=>[b.code,b]));
+    const display=rows.map(branch=>{
+      const live=sources.get(branch.code);
+      const central=branch.code===gposBranch;
+      const preview=live?.sales_status==='recorded'?null:
+        live?.sales_status==='provisional'&&live.sales!=null?{
+          amount:live.sales,stale:central&&gpos?.stale,
+          note:central&&gpos?.amount!=null&&Number(gpos.amount)===Number(live.sales)?gpos.note:
+            (central?'GPOS · ':'')+'ยอดระหว่างวัน'+(live.sales_at?' · '+new Date(live.sales_at).toLocaleTimeString('th-TH',{timeZone:'Asia/Bangkok',hour:'2-digit',minute:'2-digit'}):'')
+        }:central&&gpos?.amount!=null?gpos:
+        live&&live.sales==null?{note:live.sales_status==='awaiting_manual'?'รอบันทึกยอด':live.sales_status==='awaiting_shift'?'รอปิดกะ':'ยังไม่มีข้อมูล'}:
+        central?gpos:null;
+      const amount=preview?preview.amount:live?.sales??branch.income;
+      return {branch,preview,amount};
+    });
+    const known=display.filter(b=>b.amount!=null);
+    const previews=known.filter(b=>b.preview);
+    const sum=known.reduce((n,b)=>n+Math.round(Number(b.amount)*100),0)/100;
+    $('#liveIncome').textContent=known.length?money(sum):'—';
+    $('#liveScope').textContent=(snapshot?'มีข้อมูล '+known.length+'/'+rows.length+' สาขา':
+      data.date===localDate(new Date())?'ตรวจยอดสดไม่ครบ · ใช้รายงานที่มี':'จากรายงานที่บันทึกแล้ว')+
+      (previews.length?' · รวมยอดระหว่างวัน '+previews.length+' สาขา':'')+
+      (gpos?.stale?' · ตรวจยอด GPOS':'');
+    $("#storeGrid").innerHTML = rows.length ? display.map(({branch,preview,amount}) => {
       const meta = branchMeta[branch.code] || {};
       const href = dashboardDetail(branch.code, data.date, data.date, data.date);
-      const preview = branch.code === gposBranch ? gpos : null;
       const gposNote = preview ? `<small class="store-gpos${preview.stale ? " stale" : ""}">${preview.note}</small>`
         : Number(branch.employeeTab) > 0 ? `<small class="store-gpos">รวมยอดเซ็น ${money(branch.employeeTab)}</small>` : "";
-      return `<a class="store" href="${href}" style="--accent:${meta.color || "#0b876b"};--accent-soft:${meta.soft || "#e8f6f0"}"><span class="store-head"><span class="store-name">${escapeHtml(branch.name)}</span><span class="go">›</span></span><strong class="store-total">${money(preview?.amount ?? branch.income)}</strong>${gposNote}<span class="split"><span>เงินสด<strong>${money(branch.cash)}</strong></span><span>เงินโอน<strong>${money(branch.transfer)}</strong></span><span>ไทยช่วยไทย<strong>${money(branch.government)}</strong></span></span><span class="store-foot"><span>รายจ่าย <b>${money(branch.expense)}</b></span><span>${preview?.amount != null ? "สุทธิบัญชี" : "สุทธิ"} <b>${money(branch.net)}</b></span></span></a>`;
+      return `<a class="store" href="${href}" style="--accent:${meta.color || "#0b876b"};--accent-soft:${meta.soft || "#e8f6f0"}"><span class="store-head"><span class="store-name">${escapeHtml(branch.name)}</span><span class="go">›</span></span><strong class="store-total">${amount==null?"—":money(amount)}</strong>${gposNote}<span class="split" ${preview?"hidden":""}><span>เงินสด<strong>${money(branch.cash)}</strong></span><span>เงินโอน<strong>${money(branch.transfer)}</strong></span><span>ไทยช่วยไทย<strong>${money(branch.government)}</strong></span></span><span class="store-foot"><span>รายจ่าย <b>${money(branch.expense)}</b></span><span>${preview?.amount != null ? "สุทธิบัญชี" : "สุทธิ"} <b>${money(branch.net)}</b></span></span></a>`;
     }).join("") : '<div class="empty">ยังไม่มีข้อมูลสาขา</div>';
   }
 
@@ -115,10 +131,10 @@
     setOverviewDate(date);
     clearError(); setLoading(true);
     try {
-      const data = await cachedRpc("get_dashboard_daily", { target_date: date },60000,force);
+      const [data,live]=await Promise.all([cachedRpc("get_dashboard_daily",{target_date:date},60000,force),todaySnapshot(date)]);
       const branch = data.branches?.find((row) => row.code === gposBranch);
       const gpos = await getGposIncome(branch, date, date, branch?.income, refreshGpos);
-      if (request === dailyRequest) renderAllDaily(data, gpos);
+      if (request === dailyRequest) renderAllDaily(data, gpos,live);
     } catch (error) { if (request === dailyRequest) showError(error.message); }
     finally { if (request === dailyRequest) setLoading(false); }
   }
@@ -151,7 +167,7 @@
     $("#refreshBtn").addEventListener("click", () => {loadAllDaily(true, true);loadAllMonthly(true);});
     $("#monthSelect").addEventListener("change", loadAllMonthly);
     $("#yearInput").addEventListener("change", loadAllMonthly);
-    loadAllDaily(); loadAllMonthly(); loadCapacity();
+    loadAllDaily(); loadAllMonthly();
   }
 
   function moveOverviewDate(delta) {
@@ -216,7 +232,7 @@
     const orders = data.recentOrders || [];
     $("#orderRows").innerHTML = orders.length ? orders.map((row) => `<tr><td>${escapeHtml(row.order_no)}</td><td>${new Date(row.ordered_at).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>${escapeHtml(paymentNames[String(row.payment_method || "").toLowerCase()] || row.payment_method || "อื่น ๆ")}</td><td class="num">${count(row.item_count)}</td><td class="num">${money(row.total_amount)}</td></tr>`).join("") : '<tr><td colspan="5" class="muted">ยังไม่มีออเดอร์ในช่วงนี้</td></tr>';
     const availability = data.available || {};
-    $("#availability").textContent = (availability.from ? `มีข้อมูลตั้งแต่ ${thaiDate(availability.from)} ถึง ${thaiDate(availability.to)}` : "สาขานี้ยังไม่มีข้อมูลยอดขายหรือรายจ่ายใน Supabase") + (data.detailReconciled===false ? " · รายรับตามกะที่ยืนยันแล้ว; รายละเอียดสินค้าจากบิล POS" : "");
+    $("#availability").textContent = (availability.from ? `มีข้อมูลตั้งแต่ ${thaiDate(availability.from)} ถึง ${thaiDate(availability.to)}` : gpos?.amount!=null?"ยอดระหว่างวัน · ยังไม่บันทึกยอดยืนยัน":"ยังไม่มีข้อมูลในช่วงที่เลือก") + (data.detailReconciled===false ? " · รายรับตามกะที่ยืนยันแล้ว; รายละเอียดสินค้าจากบิล POS" : "");
   }
 
   let gposCache;
@@ -259,6 +275,10 @@
     current.searchParams.set("from", from);
     current.searchParams.set("to", to);
     current.searchParams.delete("preset");
+    const link=$('#reportExpenses');
+    link.hidden=from!==to;
+    link.href='expenses.html?'+new URLSearchParams({branch,date:from,view:'history'});
+    link.textContent='ดูรายจ่าย '+thaiDate(from)+' ›';
     history.replaceState(null, "", current);
     try {
       const data = await cachedRpc("get_branch_dashboard", { target_branch_code: branch, date_from: from, date_to: to },60000,force===true);
@@ -268,10 +288,15 @@
     finally { if (request === branchRequest) setLoading(false); }
   }
 
-  function initBranch() {
+  async function initBranch() {
+    try{
+      const allowed=window.BOY_BRANCHES.merge(await window.BOY_BRANCHES.operations(client,{mode:'branches'}));
+      if(allowed.length){for(const k of Object.keys(branchMeta))delete branchMeta[k];setBranches(allowed);}
+    }catch{/* Report RPC independently verifies access. */}
     const params = new URLSearchParams(location.search);
     const requestedCode = params.get("branch");
-    const code = Object.hasOwn(branchMeta, requestedCode) ? requestedCode : "BURGER";
+    if(requestedCode&&!Object.hasOwn(branchMeta,requestedCode)){showError('ไม่พบสาขาหรือไม่มีสิทธิ์');return;}
+    const code=requestedCode||Object.keys(branchMeta)[0];
     const branch = branchMeta[code];
     const preset = params.get("preset") || "today";
     const [defaultFrom, defaultTo] = rangeForPreset(preset);
