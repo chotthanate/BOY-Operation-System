@@ -11,7 +11,14 @@ const root=path.resolve(__dirname,'..');
   });
   await page.route('**/*',route=>{
    const u=new URL(route.request().url());if(u.origin!=='https://fixture.local')return route.fulfill({body:'',contentType:'text/javascript'});
-   if(u.pathname.endsWith('boy-master-store.js'))return route.fulfill({contentType:'text/javascript',body:"window.BOY_MASTER_STORE={pendingCount:async()=>0,load:async()=>({rows:[],headers:['ชื่อประเภทหลัก']})}"});
+   if(u.pathname.endsWith('boy-master-store.js'))return route.fulfill({contentType:'text/javascript',body:`
+    window.BOY_MASTER_STORE={pendingCount:async()=>0,load:async sheet=>sheet==='M_พนักงาน'?{
+      idHeader:'employee_id',headers:['employee_id','ชื่อเล่น','รหัสพนักงาน','เวลาเริ่มงาน','ชั่วโมง/วัน','สถานะการจ้าง'],
+      rows:[{__rowNumber:2,__version:'v1',employee_id:'EMP-040','รหัสพนักงาน':'021','ชื่อเล่น':'สมชาย','ชั่วโมง/วัน':9,'สถานะการจ้าง':'ทำงาน'}]
+    }:{rows:[],headers:['ชื่อประเภทหลัก']},save:async(sheet,row,values,actor,mirror,catalog)=>{
+      window.__saved={sheet,row,values};return catalog;
+    }};
+   `});
    if(u.pathname.includes('/vendor/'))return route.fulfill({body:'',contentType:'text/javascript'});
    if(u.pathname.endsWith('boy-auth-guard.js'))return route.fulfill({contentType:'text/javascript',body:`
     window.BOY_AUTH_CONTEXT={user:{id:'fixture'},profile:{company_role:'admin'}};
@@ -43,6 +50,26 @@ const root=path.resolve(__dirname,'..');
    `});
    const f=path.join(root,u.pathname);return route.fulfill({body:fs.existsSync(f)?fs.readFileSync(f):'',contentType:f.endsWith('.html')?'text/html':f.endsWith('.css')?'text/css':'text/javascript'});
   });
+  page.setDefaultTimeout(5000);
+  await page.goto('https://fixture.local/master-data.html?entity=employees&employee=EMP-040');
+  await page.fill('[name="ชั่วโมง/วัน"]','9.5');
+  await page.fill('[name="รหัสพนักงาน"]','043');
+  assert.equal(await page.locator('#form [name=employee_id]').count(),0);
+  assert(await page.locator('#form').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.click('#form button[type=submit]');
+  const saved=await page.evaluate(()=>window.__saved);
+  assert.equal(saved.sheet,'M_พนักงาน');assert.equal(saved.row,2);
+  assert.equal(saved.values.employee_id,'EMP-040');assert.equal(saved.values['ชั่วโมง/วัน'],'9.5');
+  assert.equal(saved.values['รหัสพนักงาน'],'043');
+  await page.goto('https://fixture.local/master-data.html?entity=items');
+  await page.selectOption('#mobileStoreSelect','household');
+  assert(!await page.locator('#homeParent').isVisible());
+  await page.fill('#homeName','น้ำยาซักผ้า');
+  await page.click('#homeSave');
+  await page.locator('#homeList li',{hasText:'น้ำยาซักผ้า'}).waitFor();
+  await page.click('#homeClose');
+  assert.deepEqual(await page.evaluate(()=>__calls.map(r=>r.name)),['get_household_workspace','add_household_item']);
+  assert.equal(await page.locator('#rows').getByText('น้ำยาซักผ้า').count(),0);
   await page.goto('https://fixture.local/master-data.html?entity=categories');
   await page.selectOption('#mobileStoreSelect','household',{timeout:3000});
   await page.fill('#homeName','ของใช้ในบ้าน',{timeout:3000});
