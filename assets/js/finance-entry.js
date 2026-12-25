@@ -912,6 +912,13 @@
    if(!result.expenses.length)$('#dayEntries').textContent='ยังไม่มีรายจ่ายในวันที่เลือก';
   }catch(e){if(request===historyRequest)$('#dayEntries').textContent='โหลดไม่สำเร็จ · '+e.message;}
  }
+ function mountBranchMenu(){
+  const auth=window.BOY_AUTH_CONTEXT;
+  const pinHouseholdLink=auth?.localAccess===true&&!!auth.user?.id&&
+   (!state.session||state.session.user?.id===auth.user.id);
+  window.BOY_EXPENSE_APP.init(branch.code,{branchOnly:true,onNavigate:beforeNavigate,pinHouseholdLink});
+  $('#branchMenu').onclick=()=>window.BOY_EXPENSE_APP.toggleMenu();
+ }
  async function start(){
   if(state.started)return;state.started=true;
   try{
@@ -926,7 +933,7 @@
    $('#expenseReceivingLink').href='burger.html?'+new URLSearchParams({branch:branch.code,page:'receipts',work:'stock',online:'1'});
    $('#expenseReceivingLink').onclick=event=>{if(!beforeNavigate())event.preventDefault();};
    window.BOY_WORK_NAV?.mount('#workNav',{active:'expenses',branch:branch.code,onNavigate:beforeNavigate});
-   window.BOY_EXPENSE_APP.init(branch.code,{branchOnly:true,onNavigate:beforeNavigate});$('#branchMenu').onclick=()=>window.BOY_EXPENSE_APP.toggleMenu();
+   mountBranchMenu();
    const legacy=branch.code==='TAWANA'?'tawana.html':branch.code==='BIGC-CENTRAL-PATTAYA'?'bigc.html':'burger.html?branch='+branch.code;
    const url=new URL(legacy,location.href);url.searchParams.set('legacy','1');$('#legacyLink').href=url.href;
    if(branch.expensePath&&!$('#legacyNavigation')){
@@ -967,7 +974,13 @@
    }else{void loadPostingDay();if(!$('#incomeCard').hidden)await loadIncome();}
    scheduleDraftCheck();
   }catch(e){showError(e);$('#draftState').textContent='เชื่อมต่อไม่สำเร็จ';$('#entryNotice').append(document.createElement('br'),button('ลองเชื่อมต่อใหม่','entry-secondary',()=>{state.started=false;start();}));
-   if(!state.session&&branch)$('#entryNotice').append(node('a',{href:'burger.html?online=1&next='+encodeURIComponent('expenses.html?branch='+branch.code),text:'เข้าสู่ระบบออนไลน์'}));
+   if(!state.session&&branch){
+    if(window.BOY_AUTH_CONTEXT?.localAccess){
+     $('#branchTitle').textContent=branch.name;
+     mountBranchMenu();
+    }
+    $('#entryNotice').append(node('a',{href:'burger.html?online=1&next='+encodeURIComponent('expenses.html?branch='+branch.code),text:'เข้าสู่ระบบออนไลน์'}));
+   }
   }
  }
  $('#entryDate').onchange=()=>switchExpenseDay($('#entryDate').value);
