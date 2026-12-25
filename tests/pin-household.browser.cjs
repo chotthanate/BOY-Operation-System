@@ -49,6 +49,7 @@ const root=path.resolve(__dirname,'..');
    await page.goto('https://fixture.local/expenses.html?branch=GRILL');
    await page.waitForFunction(()=>!!document.querySelector('#branchMenu').onclick);
    await page.locator('#branchMenu').click();
+   assert(await page.locator('#expenseNavigation').evaluate(el=>Math.abs(el.getBoundingClientRect().right-innerWidth)<2));
    const link=page.locator('#expenseNavigation a[href^="household-expenses.html"]');
    if(['different','staff'].includes(mode))assert.equal(await link.count(),0);
    else {

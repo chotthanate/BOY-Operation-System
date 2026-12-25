@@ -328,7 +328,7 @@ async function fill(page,index=0){
   await selectDay(day1);
   await page.locator('#postedExpenseSummary').getByText(/บันทึกแล้ว 10 รายการ/).waitFor();
   await page.locator('.posted-details summary').click();await page.locator('#postedExpenseLines .day-bill li').last().waitFor();assert.equal(await page.locator('#postedExpenseLines .day-bill li').count(),10);
-  await page.locator('#addEntryLineTop').click();
+  assert.equal(await page.locator('#addEntryLineTop').count(),0);await page.locator('#addEntryLine').click();
   await fill(page);await page.locator('#addEntryLine').click();await fill(page,1);
   await page.locator('#entryNext').click();await page.waitForFunction(d=>BOY_FINANCE_ENTRY.state.entryDay===d&&!BOY_FINANCE_ENTRY.state.switching,day2);
   await page.locator('#postedExpenseSummary').getByText(/ยังไม่มีรายจ่าย/).waitFor();

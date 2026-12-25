@@ -8,6 +8,7 @@
     ['expenses', 'รายจ่าย', 'M5 3l2 1 2-1 3 1 3-1 2 1 2-1v18l-2-1-2 1-3-1-3 1-2-1-2 1Zm4 6h6m-6 4h6m-6 4h4'],
     ['stock', 'สต็อก', 'm12 3 9 5v8l-9 5-9-5V8Zm-9 5 9 5 9-5m-9 5v8M7.5 5.5l9 5'],
     ['dashboard', 'Dashboard', 'M4 4v16h16M8 15v-3m5 3V6m5 9v-6'],
+    ['employees', 'พนักงาน', 'M15 21v-2a6 6 0 0 0-12 0v2M9 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8m7 1a4 4 0 0 1 0 7m1 3a6 6 0 0 1 4 6'],
     ['more', 'เพิ่มเติม', 'M4 12h2m5 0h2m5 0h2']
   ];
 
@@ -48,7 +49,7 @@
     const box=dialog.querySelector('div');
     try {
       // Keep one authoritative menu in the home page, including staff-specific links.
-      const response=await fetch('index.html?v=20261223-ops',{signal:AbortSignal.timeout(8000)});
+      const response=await fetch('index.html?v=20261225-ui2',{signal:AbortSignal.timeout(8000)});
       if (!response.ok) throw Error();
       const doc=new DOMParser().parseFromString(await response.text(),'text/html');
       const groups=doc.querySelectorAll('.home-menu-list section');
@@ -67,7 +68,7 @@
             href.search='?'+new URLSearchParams({branch,page:'receipts',work:'stock',online:'1'});
           }
           const link=document.createElement('a');link.href=href.href;link.textContent=item.textContent;
-          if(item.target==='_blank'){link.target='_blank';link.rel='noopener';}
+          if(item.target==='_blank'&&!window.boyStandalone){link.target='_blank';link.rel='noopener';}
           else link.onclick=async e=>{
             e.preventDefault();
             if(!beforeLeave||await beforeLeave(e,link)!==false){dialog.close();location.assign(link.href);}
@@ -89,6 +90,7 @@
       expenses: 'expenses.html' + (branch ? '?' + new URLSearchParams({ branch }) : ''),
       stock: 'stock.html',
       dashboard: dashboardLink(dashboardHref),
+      employees: 'employees.html',
       more: 'index.html#more'
     };
     nav.classList.add('boy-work-nav');

@@ -91,9 +91,11 @@ test('employee editor hides the internal id and prefills an editable login code'
 
 test('item category choices follow selected store scopes while retaining an existing category', () => {
   assert.match(source, /if\(!\['items','expenseItems'\]\.includes\(current\)\)return/);
-  assert.match(source, /const scopes=\[\.\.\.\$\('#form'\)\.querySelectorAll\('\[name="_store_scope"\]:checked'\)\]/);
-  assert.match(source, /!types\.length\|\|types\.some\(type=>scopes\.includes\(type\)\)/);
-  assert.match(source, /String\(row\.subcategory_id\)===String\(wanted\)&&Boolean\(editing\)/);
+  assert.match(source, /const checked=\[\.\.\.\$\('#form'\)\.querySelectorAll\('\[name="_store_scope"\]:checked'\)\]/);
+  assert.match(source, /const scopes=checked\.length\?checked:STORE_TYPES\.map/);
+  assert.match(source, /const visible=row=>scopes\.every\(type=>supports\(row,type\)\)/);
+  assert.match(source, /!types\.length\|\|types\.includes\(type\)/);
+  assert.match(source, /visible\(row\)\|\|String\(row\.subcategory_id\)===String\(wanted\)/);
   assert.match(source, /input\.onchange=\(\)=>syncCategorySelects\(sub\.value\)/);
 });
 

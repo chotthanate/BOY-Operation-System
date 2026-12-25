@@ -492,5 +492,5 @@
 
   window.addEventListener("online", () => window.dispatchEvent(new CustomEvent("boy-master-connectivity-restored")));
 
-  window.BOY_MASTER_STORE = { load, save, bulkSave, setActive, refresh, prefetch, revalidate, cached, pendingCount, pendingDetails, syncPending, syncAllPending };
+  window.BOY_MASTER_STORE = { client, load, save, bulkSave, setActive, refresh, prefetch, revalidate, cached, pendingCount, pendingDetails, syncPending, syncAllPending };
 })();

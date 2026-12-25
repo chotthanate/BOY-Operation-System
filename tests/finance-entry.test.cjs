@@ -4,8 +4,9 @@ function redirect(pathname){let next=null;const location={href:'https://example.
 test('old expense entry links reach one canonical branch form',()=>{
  for(const [url,branch] of [['tawana.html','TAWANA'],['bigc.html','BIGC-CENTRAL-PATTAYA'],['burger.html','BURGER'],['burger.html?branch=GRILL','GRILL'],['burger.html?branch=BIGC-SOUTH-PATTAYA','BIGC-SOUTH-PATTAYA']])assert.equal(new URL(redirect(url)).searchParams.get('branch'),branch);
 });
+test('staff links open the shared workspace',()=>assert.equal(redirect('tawana.html?view=employee'),'https://example.test/employees.html'));
 test('login, old drafts, branch tools and isolated test mode never redirect',()=>{
- for(const url of ['burger.html?next=expenses.html','burger.html?legacy=1','burger.html?branch=GRILL&page=stock','burger.html?page=receipts','tawana.html?view=employee','tawana.html?view=stock','bigc.html?legacy=1','tawana.html?mode=test'])assert.equal(redirect(url),null,url);
+ for(const url of ['burger.html?next=expenses.html','burger.html?legacy=1','burger.html?branch=GRILL&page=stock','burger.html?page=receipts','tawana.html?view=stock','bigc.html?legacy=1','tawana.html?mode=test'])assert.equal(redirect(url),null,url);
 });
 test('legacy date and history links preserve branch and date in read-only history',()=>{
  for(const [path,branch] of [['tawana.html','TAWANA'],['bigc.html','BIGC-CENTRAL-PATTAYA'],['burger.html?branch=GRILL','GRILL']]){

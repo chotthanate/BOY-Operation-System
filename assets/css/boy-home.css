@@ -211,12 +211,12 @@ a.home-row:hover .home-row-info strong { text-decoration: underline; text-underl
     position: fixed;
     z-index: 5;
     inset: auto 0 0;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3,minmax(0,1fr)) minmax(0,1.25fr) repeat(2,minmax(0,1fr));
     gap: 2px;
     padding: 6px max(5px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(5px, env(safe-area-inset-left));
     border: 0;
     border-top: 1px solid var(--home-line);
   }
-  .home-nav > * { justify-content: center; flex-direction: column; gap: 2px; padding: 4px 1px; min-height: 50px; font-size: .72rem; }
+  .home-nav > * { justify-content: center; flex-direction: column; gap: 2px; padding: 4px 1px; min-height: 50px; font-size: clamp(9px,2.8vw,12px); }
   .home-popover { inset: auto 0 max(10px, env(safe-area-inset-bottom)); max-height: 81dvh; }
 }

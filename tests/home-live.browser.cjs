@@ -152,7 +152,7 @@ async function assertNoOverflow(page) {
       assert.deepEqual(await page.evaluate(() => window.__fixtureMutations), []);
       await assertNoOverflow(page);
       const nav = page.getByRole('navigation', { name: 'เมนูหลัก', exact: true });
-      assert.deepEqual(await nav.locator(':scope > *').allTextContents(), ['หน้าแรก', 'รายจ่าย', 'สต็อก', 'Dashboard', 'เพิ่มเติม']);
+      assert.deepEqual(await nav.locator(':scope > *').allTextContents(), ['หน้าแรก', 'รายจ่าย', 'สต็อก', 'Dashboard', 'พนักงาน', 'เพิ่มเติม']);
       const branchUrl = new URL(await page.locator('#home-branches a').filter({ hasText: 'ทาวน่า' }).getAttribute('href'), origin);
       assert.equal(branchUrl.pathname, '/branch-dashboard.html');
       assert.equal(branchUrl.searchParams.get('branch'), 'TAWANA');

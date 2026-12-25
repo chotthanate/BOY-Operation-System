@@ -1,7 +1,7 @@
-const CACHE_NAME = "boy-burger-v30";
+const CACHE_NAME = "boy-burger-v31";
 const APP_SHELL = [
   "./burger.html",
-  "./assets/css/burger.css?v=20260926-2",
+  "./assets/css/burger.css?v=20261225-ui2",
   "./assets/css/burger-expense.css?v=20260927-1",
   "./assets/css/burger-history.css",
   "./assets/css/burger-central.css?v=20261008-3",
@@ -9,10 +9,10 @@ const APP_SHELL = [
   "./assets/css/store-chrome.css?v=20261008-2",
   "./assets/js/boy-central-config.js?v=20261002-3",
   "./assets/js/boy-local-access.js?v=20260922-1",
-  "./assets/js/burger.js?v=20261225-pin1",
+  "./assets/js/burger.js?v=20261225-ui2",
   "./assets/js/boy-branches.js?v=20261223-ops2",
-  "./assets/js/expense-app.js?v=20261225-pin1",
-  "./assets/css/expense-app.css?v=20261121-expense1",
+  "./assets/js/expense-app.js?v=20261225-ui2",
+  "./assets/css/expense-app.css?v=20261225-ui2",
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
 ];
 

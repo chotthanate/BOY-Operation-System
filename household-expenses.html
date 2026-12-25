@@ -1,8 +1,12 @@
 <!doctype html>
-<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html lang="th"><head>
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=boy-black">
+<script defer src="assets/js/boy-standalone.js?v=20261225-ui2"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f3f8f5"><title>ค่าใช้จ่ายบ้าน | BOY Operations</title>
-<link rel="stylesheet" href="assets/css/finance-entry.css?v=20261223-ops2">
-<link rel="stylesheet" href="assets/css/expense-app.css?v=20261121-expense1">
+<link rel="stylesheet" href="assets/css/finance-entry.css?v=20261225-ui2">
+<link rel="stylesheet" href="assets/css/expense-app.css?v=20261225-ui2">
 <style id="boyAuthPendingStyle">html{visibility:hidden}</style>
 <style>
 html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"] .entry-shell>section{visibility:visible}
@@ -19,8 +23,8 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 .house-dates{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 14px}
 .house-dates input,.house-dates select{min-height:44px;max-width:100%;padding:6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
 #houseDraftDays button{margin:0 5px 8px 0}.house-status{font-size:14px}
-</style><link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261223-ops2"></head>
-<body data-require-online="1"><nav id="workNav" hidden></nav><script src="assets/js/boy-work-nav.js?v=20261223-ops2"></script>
+</style><link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261225-ui2"></head>
+<body data-require-online="1"><nav id="workNav" hidden></nav><script src="assets/js/boy-work-nav.js?v=20261225-ui2"></script>
 <div id="boyAuthFallback" role="status">กำลังตรวจสอบการเข้าใช้…</div>
 <script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script>
 <header class="entry-header"><strong class="entry-task-name">รายจ่าย</strong><button id="houseBranchMenu" class="entry-branch-picker" type="button" data-expense-menu aria-haspopup="dialog" aria-controls="expenseNavigation" aria-expanded="false">สาขา: <strong>ค่าใช้จ่ายบ้าน</strong> ⌄</button></header>
@@ -80,7 +84,7 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
  <div class="entry-actions"><button id="closeHouseEdit" class="entry-secondary" type="button">ยกเลิก</button><button id="confirmHouseEdit" class="entry-primary" type="submit">บันทึกการแก้ไข</button></div></form>
 </dialog>
 <script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js"></script>
-<script src="assets/js/boy-branches.js?v=20261223-ops2"></script><script src="assets/js/expense-app.js?v=20261223-ops2"></script>
+<script src="assets/js/boy-branches.js?v=20261223-ops2"></script><script src="assets/js/expense-app.js?v=20261225-ui2"></script>
 <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script>
 <script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261223-ops2"></script>
 </body></html>

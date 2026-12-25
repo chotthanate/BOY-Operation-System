@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=boy-black">
+<script defer src="assets/js/boy-standalone.js?v=20261225-ui2"></script>
+<title>พนักงาน | BOY Operation</title>
+<link rel="stylesheet" href="assets/css/boy-work-nav.css?v=20261225-ui2">
+<style id="boyAuthPendingStyle">html{visibility:hidden}</style>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f8f5;color:#18362e;font:16px/1.45 system-ui,sans-serif}
+main{max-width:850px;margin:auto;padding:16px 12px}
+header,.row,summary{display:flex;align-items:center;gap:8px;justify-content:space-between}
+h1,h2,p{margin:0;font-size:1.3rem}
+h2{font-size:1.05rem}
+input,select,button{min-height:44px;min-width:0;max-width:100%;background:white;border:1px solid #d6e4de;border-radius:12px;padding:6px 10px;font:inherit;color:inherit}
+button{cursor:pointer;color:#076b55;font-weight:600}
+button.primary{background:#087259;color:white;border:0}
+button:disabled{opacity:.5}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+#query{grid-column:1/-1}
+details{background:white;border:1px solid #dae6df;border-radius:12px;margin:6px 0;overflow-wrap:anywhere}
+summary{cursor:pointer;padding:8px 12px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'⌄';color:#087259}
+details[open] summary:after{content:'⌃'}
+summary span:first-child{flex:1}
+summary span+span{text-align:right}
+small,#status{display:block;color:#596e67;font-size:13px}
+.info{padding:10px;border-top:1px solid #dae6df}
+dialog{width:min(94vw,480px);max-height:86dvh;border:0;border-radius:18px;padding:16px;color:inherit}
+dialog::backdrop{background:#142d2677}
+body:has(dialog[open]){overflow:hidden}
+form{display:grid;gap:12px}
+label{display:grid;gap:3px}
+#people{max-height:42dvh;overflow:auto}
+#people label{display:flex;align-items:center;gap:10px;min-height:46px;border-bottom:1px solid #edf4ef}
+input[type=checkbox]{width:20px;flex:none;accent-color:#087259}
+#error{color:#96371c}
+[hidden]{display:none!important}
+</style>
+</head>
+<body data-required-role="admin" data-require-online="1">
+<div id="boyAuthFallback" style="visibility:visible">กำลังตรวจสิทธิ์…</div>
+<script src="assets/js/boy-auth-status.js?v=20261123-auth2"></script>
+<main>
+<header><h1>พนักงาน</h1><button id="reload" aria-label="โหลดใหม่">↻</button><button class="primary" id="add" disabled>＋ เพิ่มวันลา</button></header>
+<div class="filters">
+<select id="branch" aria-label="สาขา"><option value="">ทุกสาขา</option></select>
+<input id="month" type="month" aria-label="เดือน">
+<input id="query" type="search" placeholder="ค้นหาพนักงาน" aria-label="ค้นหาพนักงาน">
+</div>
+<div id="status" role="status"></div>
+<div id="cards"></div>
+</main>
+<dialog id="leave" aria-labelledby="title">
+<form>
+<header><h2 id="title">เพิ่มวันลา</h2><button type="button" id="close" aria-label="ปิด">×</button></header>
+<label>วันที่ลา<input id="day" type="date" required></label>
+<select id="type" aria-label="ประเภทวันลา"><option value="full">เต็มวัน</option><option value="hour">รายชั่วโมง</option></select>
+<label hidden id="duration">จำนวนชั่วโมง<input type="number" id="hours" min="0.01" max="24" step="0.01" inputmode="decimal"></label>
+<div id="people"></div>
+<small id="error" role="alert"></small>
+<button class="primary" id="save">บันทึกวันลา</button>
+</form>
+</dialog>
+<nav id="workNav" data-work-auto="employees" aria-label="เมนูหลัก"></nav>
+<script src="assets/js/boy-work-nav.js?v=20261225-ui2"></script>
+<script src="assets/vendor/supabase-2.119.2.js"></script>
+<script src="assets/js/boy-central-config.js?v=20261115-finance-1"></script>
+<script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script>
+<script src="assets/js/employees.js?v=20261225-ui2"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261204-tabs1"></script>
+</body></html>

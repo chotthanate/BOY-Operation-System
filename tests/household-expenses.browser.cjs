@@ -11,6 +11,7 @@ const root=path.resolve(__dirname,'..');
   });
   await page.route('**/*',route=>{
    const u=new URL(route.request().url());if(u.origin!=='https://fixture.local')return route.fulfill({body:'',contentType:'text/javascript'});
+   if(u.pathname.endsWith('boy-master-store.js'))return route.fulfill({contentType:'text/javascript',body:"window.BOY_MASTER_STORE={pendingCount:async()=>0,load:async()=>({rows:[],headers:['ชื่อประเภทหลัก']})}"});
    if(u.pathname.includes('/vendor/'))return route.fulfill({body:'',contentType:'text/javascript'});
    if(u.pathname.endsWith('boy-auth-guard.js'))return route.fulfill({contentType:'text/javascript',body:`
     window.BOY_AUTH_CONTEXT={user:{id:'fixture'},profile:{company_role:'admin'}};
@@ -42,6 +43,21 @@ const root=path.resolve(__dirname,'..');
    `});
    const f=path.join(root,u.pathname);return route.fulfill({body:fs.existsSync(f)?fs.readFileSync(f):'',contentType:f.endsWith('.html')?'text/html':f.endsWith('.css')?'text/css':'text/javascript'});
   });
+  await page.goto('https://fixture.local/master-data.html?entity=categories');
+  await page.selectOption('#mobileStoreSelect','household',{timeout:3000});
+  await page.fill('#homeName','ของใช้ในบ้าน',{timeout:3000});
+  await page.click('#homeSave',{timeout:3000});
+  await page.waitForFunction(()=>document.querySelector('#homeParent').value==='cat-0',null,{timeout:3000});
+  await page.fill('#homeName','สบู่');
+  await page.click('#homeSave');
+  await page.waitForFunction(()=>document.querySelector('#homeList').textContent.includes('สบู่'),null,{timeout:3000});
+  assert.equal(await page.evaluate(()=>__categories[1].parent_id),'cat-0');
+  await page.click('#homeClose');
+  await page.setViewportSize({width:1250,height:850});
+  await page.click('#houseScope',{timeout:3000});
+  await page.waitForFunction(()=>document.querySelector('#homeList').textContent.includes('สบู่'),null,{timeout:3000});
+  await page.click('#homeClose');
+  await page.setViewportSize({width:390,height:850});
   await page.goto('https://fixture.local/household-expenses.html');
   await page.locator('#houseEntry').waitFor({state:'visible',timeout:5000}).catch(async e=>{
    const debug=await page.evaluate(()=>({auth:!!window.BOY_AUTH_CONTEXT,client:!!window.BOY_AUTH_CLIENT,calls:window.__calls,month:document.querySelector('#houseMonth').value,year:document.querySelector('#houseYear').value,date:document.querySelector('#houseDate').value}));

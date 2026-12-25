@@ -2,6 +2,7 @@
  'use strict';
  const url=new URL(location.href),q=url.searchParams,file=url.pathname.split('/').pop();
  if(q.get('legacy')==='1'||q.has('next')||q.get('mode')==='test')return;
+ if(file==='tawana.html'&&q.get('view')==='employee'){location.replace(new URL('employees.html',url).href);return;}
  if(q.has('page')&&q.get('page')!=='expense')return;
  if(q.has('view')&&!['expense','entry','history'].includes(q.get('view')))return;
  const branch=file==='tawana.html'?'TAWANA':file==='bigc.html'?'BIGC-CENTRAL-PATTAYA':q.get('branch')||'BURGER';
