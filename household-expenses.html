@@ -63,9 +63,11 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 <datalist id="houseItems"></datalist>
 <dialog id="houseItemDialog" class="house-dialog" aria-labelledby="houseItemTitle">
  <h2 id="houseItemTitle">เพิ่มรายการของบ้าน</h2>
- <form id="houseItemForm"><div class="entry-fields"><label class="entry-wide">ชื่อรายการ<input id="houseItemName" required maxlength="120"></label></div>
+ <form id="houseItemForm"><div class="entry-fields"><label class="entry-wide">ชื่อรายการ<input id="houseItemName" list="houseItems" required maxlength="120"></label>
+ <label>ประเภทหลัก<select id="houseItemMain"></select></label>
+ <label>ประเภทย่อย<select id="houseItemSub"></select></label></div>
  <p id="houseItemError" class="entry-notice" role="alert" hidden></p>
- <div class="entry-actions"><button id="closeHouseItem" class="entry-secondary" type="button">ยกเลิก</button><button id="saveHouseItem" class="entry-primary" type="submit">บันทึกชื่อ</button></div></form>
+ <div class="entry-actions"><button id="closeHouseItem" class="entry-secondary" type="button">ยกเลิก</button><button id="saveHouseItem" class="entry-primary" type="submit">บันทึกรายการ</button></div></form>
 </dialog>
 <dialog id="houseCategoryDialog" class="house-dialog" aria-labelledby="houseCategoryTitle"><h2 id="houseCategoryTitle">เพิ่มประเภทของบ้าน</h2>
  <form id="houseCategoryForm"><div class="entry-fields">
@@ -86,5 +88,5 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 <script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js"></script>
 <script src="assets/js/boy-branches.js?v=20261223-ops2"></script><script src="assets/js/expense-app.js?v=20261225-ui2"></script>
 <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script>
-<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-expenses.js?v=20261223-ops2"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-item-picker.js?v=1"></script><script src="assets/js/household-expenses.js?v=20261225-map1"></script>
 </body></html>

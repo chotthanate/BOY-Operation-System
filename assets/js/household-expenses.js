@@ -195,7 +195,14 @@
    input.value=r[k]??'';wrap.append(input);
    input.addEventListener(options.rows?'change':'input',()=>{
     r[k]=input.value;
-    if(k==='description')r.item_id=null;
+    if(k==='description'){
+     const item=items.find(x=>normalized(x.name)===normalized(input.value));
+     if(item?.id!==r.item_id && (item?.category_id || r.item_id)){
+      r.category_id=item?.category_id||'';r.subcategory_id=item?.subcategory_id||'';
+      controls.category_id.value=r.category_id;updateSubs();
+     }
+     r.item_id=item?.id||null;
+    }
     if(k==='category_id'){r.subcategory_id='';updateSubs();}
     calculate(r,k);for(const name of ['quantity','unit_price','amount'])if(controls[name]&&name!==k)controls[name].value=r[name]??'';
     onChanged();
@@ -312,6 +319,7 @@
   }catch(e){if(definitive(e)){localStorage.removeItem(key('edit:'+edit.id));lockEditFields(false);}status(e.message,'houseEditError');}
   finally{busy=false;$('confirmHouseEdit').disabled=$('closeHouseEdit').disabled=false;totals();}
  }
+ const picker=householdItemPicker($('houseItemName'),$('houseItemMain'),$('houseItemSub'));
  async function addCatalog(event,category){
   event.preventDefault();if(savingCatalog)return;
   const type=category?'Category':'Item',error='house'+type+'Error',dialog=$('house'+type+'Dialog');
@@ -319,8 +327,8 @@
   if(!name){status('กรอกชื่อรายการ',error);return;}
   savingCatalog=true;save.disabled=cancel.disabled=true;status('',error);
   try{
-   const value=await rpc(category?'add_household_category':'add_household_item',{payload:{name,...(category?{parent_id:$('houseCategoryParent').value||null}:{})}});
-   const list=category?categories:items;if(!list.some(x=>x.id===value.id))list.push(value);
+   const value=await rpc(category?'add_household_category':'add_household_item',{payload:category?{name,parent_id:$('houseCategoryParent').value||null}:picker.payload()});
+   const list=category?categories:items;const previous=list.find(x=>x.id===value.id);if(previous)Object.assign(previous,value);else list.push(value);
    setCatalog({items,categories});dialog.close();render();
   }catch(e){status(e.message,error);}
   finally{savingCatalog=false;save.disabled=cancel.disabled=false;}
@@ -353,6 +361,7 @@
   for(const type of ['Item','Category']){
    const dialog=$('house'+type+'Dialog');
    $('openHouse'+type).onclick=()=>{$('house'+type+'Name').value='';status('','house'+type+'Error');
+    if(type==='Item')picker.reset({items,categories});
     if(type==='Category')$('houseCategoryParent').replaceChildren(opt('','เป็นประเภทหลัก'),...categories.filter(c=>!c.parent_id).map(c=>opt(c.id,c.name)));
     dialog.showModal();};
    $('closeHouse'+type).onclick=()=>dialog.close();$('house'+type+'Form').onsubmit=e=>void addCatalog(e,type==='Category');

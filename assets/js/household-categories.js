@@ -3,6 +3,8 @@
   const get=id=>document.getElementById(id);
   const dialog=get('homeCategories'), parent=get('homeParent'), name=get('homeName');
   const save=get('homeSave'), note=get('homeNote'), close=get('homeClose');
+  const picker=householdItemPicker(name,get('homeMain'),get('homeSub'));
+  let types=[];
   let itemMode=false, categories=[], generation=0, saving=false;
   async function rpc(method,args) {
     const client=window.BOY_AUTH_CLIENT || window.BOY_MASTER_STORE?.client?.();
@@ -17,7 +19,12 @@
     if(itemMode){
       get('homeList').replaceChildren(...[...categories].sort((a,b)=>a.name.localeCompare(b.name,'th')).map(item=>{
         const row=document.createElement('li');
-        row.textContent=item.name;
+        const edit=document.createElement('button');
+        edit.type='button';edit.className='secondary';
+        const labels=[item.category_id,item.subcategory_id].map(id=>types.find(c=>c.id===id)?.name).filter(Boolean);
+        edit.textContent=item.name+' · '+(labels.join(' › ')||'ไม่ระบุ')+' ✎';
+        edit.onclick=()=>{if(!saving){note.textContent='';picker.select(item);name.scrollIntoView({block:'center'});}};
+        row.append(edit);
         return row;
       }));
       return;
@@ -39,6 +46,7 @@
     itemMode=get('houseScope').dataset.kind==='item';
     get('homeTitle').textContent=itemMode?'รายการสินค้าและค่าใช้จ่าย · บ้าน':'หมวดหมู่ · บ้าน';
     parent.closest('label').hidden=itemMode;
+    get('homeMapping').hidden=!itemMode;
     get('homeLabel').textContent=itemMode?'ชื่อรายการ':'ชื่อประเภทหลัก';
     save.textContent=itemMode?'บันทึกรายการบ้าน':'บันทึกหมวดหมู่บ้าน';
     save.disabled=true;
@@ -51,7 +59,9 @@
       const target_date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(new Date());
       const result=await rpc('get_household_workspace',{target_date,monthly:false});
       if(seq!==generation) return;
-      categories=itemMode?result.items:result.categories;
+      types=result.categories;
+      categories=itemMode?result.items:types;
+      if(itemMode)picker.reset(result);
       render('');
       note.textContent='';
       save.disabled=false;
@@ -67,12 +77,14 @@
     saving=save.disabled=close.disabled=name.disabled=parent.disabled=true;
     note.textContent='กำลังบันทึก…';
     try {
-      const row=itemMode?await rpc('add_household_item',{payload:{name:value}}):await rpc('add_household_category',{payload:{name:value,parent_id}});
+      const row=itemMode?await rpc('add_household_item',{payload:picker.payload()}):await rpc('add_household_category',{payload:{name:value,parent_id}});
       const exists=categories.some(c=>c.id===row.id);
       if(!exists) categories.push(row);
+      else if(itemMode)Object.assign(categories.find(c=>c.id===row.id),row);
       render(parent_id||row.id);
       name.value='';
-      note.textContent=(exists?'มีชื่อนี้แล้ว: ':'บันทึกแล้ว: ')+row.name;
+      if(itemMode)picker.reset({items:categories,categories:types});
+      note.textContent=(exists&&!itemMode?'มีชื่อนี้แล้ว: ':'บันทึกแล้ว: ')+row.name;
     } catch(e){note.textContent=problem(e);}
     finally{saving=save.disabled=close.disabled=name.disabled=parent.disabled=false;}
   };

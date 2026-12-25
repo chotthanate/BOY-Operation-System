@@ -35,7 +35,7 @@ const root=path.resolve(__dirname,'..');
       return{data:{entries,total:entries.reduce((s,x)=>s+Number(x.amount),0)}};}
      if(name==='settle_household_reimbursement'){const target=__entries.find(x=>x.id===args.payload.id);
       target.reimbursed_at='2026-12-12';target.revision++;return{data:{status:'success'}};}
-     if(name==='add_household_item'){const item={id:'home-item',name:args.payload.name};__items.push(item);return{data:item};}
+     if(name==='add_household_item'){const item={...args.payload,id:args.payload.id||'home-item'};window.__items=[...__items.filter(i=>i.id!==item.id),item];return{data:item};}
      if(name==='add_household_category'){const item={id:'cat-'+__categories.length,...args.payload};__categories.push(item);return{data:item};}
      if(name==='write_household_workspace'){if(__failOnce){__failOnce=false;return{error:{message:'ยังไม่ได้รับการยืนยัน'}};}
       const p=args.payload;
@@ -64,11 +64,25 @@ const root=path.resolve(__dirname,'..');
   await page.goto('https://fixture.local/master-data.html?entity=items');
   await page.selectOption('#mobileStoreSelect','household');
   assert(!await page.locator('#homeParent').isVisible());
+  await page.evaluate(()=>__categories.push({id:'m',name:'ของใช้'},{id:'s',parent_id:'m',name:'ซักล้าง'}));
+  await page.click('#homeClose');
+  await page.selectOption('#mobileStoreSelect','household');
   await page.fill('#homeName','น้ำยาซักผ้า');
+  await page.selectOption('#homeMain','m');
+  await page.selectOption('#homeSub','s');
   await page.click('#homeSave');
   await page.locator('#homeList li',{hasText:'น้ำยาซักผ้า'}).waitFor();
   await page.click('#homeClose');
-  assert.deepEqual(await page.evaluate(()=>__calls.map(r=>r.name)),['get_household_workspace','add_household_item']);
+  assert.deepEqual(await page.evaluate(()=>__calls.map(r=>r.name)),['get_household_workspace','get_household_workspace','add_household_item']);
+  await page.selectOption('#mobileStoreSelect','household');
+  await page.click('#homeList button');
+  assert.equal(await page.inputValue('#homeSub'),'s');
+  await page.selectOption('#homeMain','');
+  assert.equal(await page.inputValue('#homeSub'),'');
+  await page.click('#homeSave');
+  await page.locator('#homeNote').getByText(/บันทึกแล้ว/).waitFor();
+  assert.equal(await page.evaluate(()=>__items.length),1);
+  await page.click('#homeClose');
   assert.equal(await page.locator('#rows').getByText('น้ำยาซักผ้า').count(),0);
   await page.goto('https://fixture.local/master-data.html?entity=categories');
   await page.selectOption('#mobileStoreSelect','household',{timeout:3000});
@@ -128,6 +142,18 @@ const root=path.resolve(__dirname,'..');
   await page.locator('#openHouseCategory').click();await page.locator('#houseCategoryParent').selectOption('cat-0');
   await page.locator('#houseCategoryName').fill('ค่าช่าง');await page.locator('#saveHouseCategory').click();
   await page.locator('#houseCategoryDialog').waitFor({state:'hidden'});
+  await page.click('#openHouseItem');
+  await page.fill('#houseItemName','ค่าดูแลบ้าน');
+  await page.selectOption('#houseItemMain','cat-0');
+  await page.selectOption('#houseItemSub','cat-1');
+  await page.click('#saveHouseItem');
+  await line.locator('[data-field=description]').fill(' ค่าดูแลบ้าน ');
+  assert.equal(await line.locator('[data-field=category_id]').inputValue(),'cat-0');
+  assert.equal(await line.locator('[data-field=subcategory_id]').inputValue(),'cat-1');
+  await line.locator('[data-field=description]').fill('อื่น');
+  assert.equal(await line.locator('[data-field=category_id]').inputValue(),'');
+  assert.equal(await line.locator('[data-field=subcategory_id]').inputValue(),'');
+  await line.locator('[data-field=description]').fill('');
   await page.locator('#housePostedRows li').filter({hasText:'ค่าดูแลบ้าน'}).getByRole('button',{name:'แก้ไขรายการ'}).click();
   await page.locator('#houseEdit [data-field=category_id]').selectOption('cat-0');
   await page.locator('#houseEdit [data-field=subcategory_id]').selectOption('cat-1');

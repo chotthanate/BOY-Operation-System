@@ -578,6 +578,8 @@
     #homeCategories::backdrop{background:#12392f88}
     #homeCategories label{display:grid;gap:4px;margin:12px 0}
     #homeCategories select,#homeCategories input{width:100%;min-height:44px;padding:8px;font:inherit;border-radius:10px;border:1px solid var(--line)}
+    #homeList{padding:0;list-style:none}
+    #homeList button{width:100%;text-align:left;overflow-wrap:anywhere;min-height:44px}
     #homeCategories li{padding:6px 0}
     #homeCategories small{display:block;color:var(--muted)}
   </style>
@@ -586,12 +588,17 @@
     <form id="homeForm">
       <label>ประเภทหลัก<select id="homeParent"></select></label>
       <label><span id="homeLabel">ชื่อประเภทหลัก</span><input id="homeName" maxlength="120" required></label>
+      <div id="homeMapping" hidden>
+        <label>ประเภทหลัก<select id="homeMain"></select></label>
+        <label>ประเภทย่อย<select id="homeSub"></select></label>
+      </div>
       <button class="primary" id="homeSave" disabled>บันทึกหมวดหมู่บ้าน</button>
       <p role="status" id="homeNote"></p>
     </form>
     <ul id="homeList"></ul>
   </dialog>
-  <script src="assets/js/household-categories.js?v=20261225-home3"></script>
+  <script src="assets/js/household-item-picker.js?v=1"></script>
+  <script src="assets/js/household-categories.js?v=20261225-map1"></script>
   <script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script>
   <script>
     let pendingSyncRunning = false;
