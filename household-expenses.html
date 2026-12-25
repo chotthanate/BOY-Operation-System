@@ -17,6 +17,10 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 .house-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .house-list li>span{overflow-wrap:anywhere}.house-list small{display:block;color:var(--muted)}
 .house-list li>strong{white-space:nowrap}#houseItems{max-width:100%;overflow-wrap:anywhere}
+.house-name-row{display:flex;align-items:end;gap:8px;min-width:0}
+.house-name-row label{flex:1;min-width:0}
+.house-name-row button.entry-primary{flex:0 0 44px;width:44px;height:44px;padding:0;font-size:24px}
+.house-name-row button[hidden]{display:none}
 .house-dialog{width:min(520px,calc(100% - 24px));max-height:90dvh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:18px;color:var(--ink)}
 .house-dialog::backdrop{background:#17352e80}.house-dialog h2{margin:0 0 12px}
 .house-catalog{margin:12px 0;color:var(--muted)}.house-catalog summary{cursor:pointer;padding:8px 0}
@@ -89,5 +93,5 @@ html[data-household-ready="true"] .entry-shell,html[data-household-ready="true"]
 <script src="assets/vendor/supabase-2.119.2.js"></script><script src="assets/js/boy-central-config.js"></script>
 <script src="assets/js/boy-branches.js?v=20261223-ops2"></script><script src="assets/js/expense-app.js?v=20261225-ui2"></script>
 <script src="assets/js/boy-session-storage.js?v=20261123-auth3"></script><script src="assets/js/boy-local-access.js?v=20260922-1"></script>
-<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-item-picker.js?v=2"></script><script src="assets/js/household-expenses.js?v=20261225-map2"></script>
+<script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script><script src="assets/js/household-item-picker.js?v=2"></script><script src="assets/js/household-expenses.js?v=20261225-item3"></script>
 </body></html>

@@ -35,7 +35,7 @@ const root=path.resolve(__dirname,'..');
       return{data:{entries,total:entries.reduce((s,x)=>s+Number(x.amount),0)}};}
      if(name==='settle_household_reimbursement'){const target=__entries.find(x=>x.id===args.payload.id);
       target.reimbursed_at='2026-12-12';target.revision++;return{data:{status:'success'}};}
-     if(name==='add_household_item'){const item={...args.payload,id:args.payload.id||'home-item'};window.__items=[...__items.filter(i=>i.id!==item.id),item];return{data:item};}
+     if(name==='add_household_item'){const item={...args.payload,id:args.payload.id||(__items.length?'home-'+__items.length:'home-item')};window.__items=[...__items.filter(i=>i.id!==item.id),item];return{data:item};}
      if(name==='add_household_category'){const item={id:'cat-'+__categories.length,...args.payload};__categories.push(item);return{data:item};}
      if(name==='write_household_workspace'){if(__failOnce){__failOnce=false;return{error:{message:'ยังไม่ได้รับการยืนยัน'}};}
       const p=args.payload;
@@ -173,10 +173,28 @@ const root=path.resolve(__dirname,'..');
   await line.locator('[data-field=description]').fill(' ค่าดูแลบ้าน ');
   assert.equal(await line.locator('[data-field=category_id]').inputValue(),'cat-0');
   assert.equal(await line.locator('[data-field=subcategory_id]').inputValue(),'cat-1');
+  const plus=line.getByRole('button',{name:'เพิ่มรายการนี้ในตั้งค่าบ้าน'});
+  assert(!await plus.isVisible());
   await line.locator('[data-field=description]').fill('อื่น');
   assert.equal(await line.locator('[data-field=category_id]').inputValue(),'');
   assert.equal(await line.locator('[data-field=subcategory_id]').inputValue(),'');
+  await line.locator('[data-field=category_id]').selectOption('cat-0');
+  await line.locator('[data-field=amount]').fill('125');
+  await plus.click();
+  assert.equal(await page.inputValue('#houseItemName'),'อื่น');
+  assert.equal(await page.inputValue('#houseItemMain'),'cat-0');
+  await page.click('#closeHouseItem');
+  assert.equal(await page.evaluate(()=>__items.length),1);
+  await plus.click();
+  await page.selectOption('#houseItemSub','cat-1');
+  await page.click('#saveHouseItem');
+  await page.locator('#houseItemDialog').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>__items[1].subcategory_id),'cat-1');
+  assert.equal(await line.locator('[data-field=subcategory_id]').inputValue(),'cat-1');
+  assert.equal(await line.locator('[data-field=amount]').inputValue(),'125');
+  assert(!await plus.isVisible());
   await line.locator('[data-field=description]').fill('');
+  assert(!await plus.isVisible());
   await page.locator('#housePostedRows li').filter({hasText:'ค่าดูแลบ้าน'}).getByRole('button',{name:'แก้ไขรายการ'}).click();
   await page.locator('#houseEdit [data-field=category_id]').selectOption('cat-0');
   await page.locator('#houseEdit [data-field=subcategory_id]').selectOption('cat-1');

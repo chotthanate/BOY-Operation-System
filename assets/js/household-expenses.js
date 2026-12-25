@@ -202,6 +202,7 @@
       controls.category_id.value=r.category_id;updateSubs();
      }
      r.item_id=item?.id||null;
+     addItem.hidden=!normalized(input.value)||!!item;
     }
     if(k==='category_id'){r.subcategory_id='';updateSubs();}
     calculate(r,k);for(const name of ['quantity','unit_price','amount'])if(controls[name]&&name!==k)controls[name].value=r[name]??'';
@@ -216,7 +217,13 @@
    controls.subcategory_id.replaceChildren(...selectable([none,...subs()],r.subcategory_id).map(x=>opt(x.id,x.name)));
    controls.subcategory_id.value=r.subcategory_id||'';controls.subcategory_id.disabled=!r.category_id;
   }
-  grid.append(field('description','รายการ',{wide:true,attrs:{maxLength:250,autocomplete:'off',placeholder:'พิมพ์ชื่อหรือเลือกจากรายการของบ้าน'}}));
+  const nameRow=el('div');nameRow.className='entry-wide house-name-row';
+  const addItem=button('＋',()=>openItem(r));
+  addItem.className='entry-primary';
+  addItem.setAttribute('aria-label','เพิ่มรายการนี้ในตั้งค่าบ้าน');
+  addItem.hidden=!normalized(r.description)||items.some(x=>normalized(x.name)===normalized(r.description));
+  nameRow.append(field('description','รายการ',{attrs:{maxLength:250,autocomplete:'off',placeholder:'พิมพ์ชื่อหรือเลือกจากรายการของบ้าน'}}),addItem);
+  grid.append(nameRow);
   controls.description.setAttribute('list','houseItems');controls.description.required=inEdit;
   grid.append(field('category_id','ประเภทหลัก',{rows:selectable([none,...categories.filter(c=>!c.parent_id)],r.category_id)}),
    field('subcategory_id','ประเภทย่อย',{rows:[none]}));
@@ -320,16 +327,38 @@
   finally{busy=false;$('confirmHouseEdit').disabled=$('closeHouseEdit').disabled=false;totals();}
  }
  const picker=householdItemPicker($('houseItemName'),$('houseItemMain'),$('houseItemSub'),rpc,$('saveHouseItem'));
+ let itemTarget=null;
+ function openItem(row=null){
+  itemTarget=row;
+  $('houseItemName').value=row?.description?.trim()||'';
+  status('','houseItemError');
+  picker.reset({items,categories});
+  if(row?.category_id){
+   $('houseItemMain').value=row.category_id;
+   $('houseItemMain').onchange();
+   $('houseItemSub').value=row.subcategory_id||'';
+  }
+  $('houseItemDialog').showModal();
+  if(row)$('houseItemMain').focus();
+ }
  async function addCatalog(event,category){
   event.preventDefault();if(savingCatalog)return;
   const type=category?'Category':'Item',error='house'+type+'Error',dialog=$('house'+type+'Dialog');
   const name=$('house'+type+'Name').value.trim(),save=$('saveHouse'+type),cancel=$('closeHouse'+type);
   if(!name){status('กรอกชื่อรายการ',error);return;}
+  if(!category&&name.length>120){status('กรอกชื่อรายการไม่เกิน 120 ตัวอักษร',error);return;}
   savingCatalog=true;save.disabled=cancel.disabled=true;status('',error);
   try{
    const value=await rpc(category?'add_household_category':'add_household_item',{payload:category?{name,parent_id:$('houseCategoryParent').value||null}:picker.payload()});
    const list=category?categories:items;const previous=list.find(x=>x.id===value.id);if(previous)Object.assign(previous,value);else list.push(value);
-   setCatalog({items,categories});dialog.close();render();
+   setCatalog({items,categories});
+   const target=!category&&itemTarget;
+   if(target&&(lines.includes(target)||target===editDraft)){
+    Object.assign(target,{description:value.name,item_id:value.id,category_id:value.category_id||'',subcategory_id:value.subcategory_id||''});
+    if(target===editDraft)$('houseEditFields').replaceChildren(editor(target,()=>{},true));
+    else persist();
+   }
+   dialog.close();render();
   }catch(e){status(e.message,error);}
   finally{savingCatalog=false;save.disabled=cancel.disabled=false;}
  }
@@ -360,9 +389,11 @@
   $('houseEditForm').onsubmit=saveEdit;$('closeHouseEdit').onclick=()=>$('houseEdit').close();
   for(const type of ['Item','Category']){
    const dialog=$('house'+type+'Dialog');
-   $('openHouse'+type).onclick=()=>{$('house'+type+'Name').value='';status('','house'+type+'Error');
-    if(type==='Item')picker.reset({items,categories});
-    if(type==='Category')$('houseCategoryParent').replaceChildren(opt('','เป็นประเภทหลัก'),...categories.filter(c=>!c.parent_id).map(c=>opt(c.id,c.name)));
+   $('openHouse'+type).onclick=()=>{
+    if(type==='Item')return openItem();
+    $('houseCategoryName').value='';status('','houseCategoryError');
+
+    $('houseCategoryParent').replaceChildren(opt('','เป็นประเภทหลัก'),...categories.filter(c=>!c.parent_id).map(c=>opt(c.id,c.name)));
     dialog.showModal();};
    $('closeHouse'+type).onclick=()=>dialog.close();$('house'+type+'Form').onsubmit=e=>void addCatalog(e,type==='Category');
    dialog.addEventListener('cancel',e=>{if(savingCatalog)e.preventDefault();});
