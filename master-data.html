@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="th">
 <head>
+<link rel="stylesheet" href="assets/css/household-item-picker.css?v=1">
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png?v=boy-black">
@@ -589,16 +590,16 @@
       <label>ประเภทหลัก<select id="homeParent"></select></label>
       <label><span id="homeLabel">ชื่อประเภทหลัก</span><input id="homeName" maxlength="120" required></label>
       <div id="homeMapping" hidden>
-        <label>ประเภทหลัก<select id="homeMain"></select></label>
-        <label>ประเภทย่อย<select id="homeSub"></select></label>
+        <div class="home-type-field"><label>ประเภทหลัก<select id="homeMain"></select></label><button type="button" id="homeMainAdd" aria-label="เพิ่มประเภทหลัก" disabled>＋</button></div>
+        <div class="home-type-field"><label>ประเภทย่อย<select id="homeSub"></select></label><button type="button" id="homeSubAdd" aria-label="เพิ่มประเภทย่อย" disabled>＋</button></div>
       </div>
       <button class="primary" id="homeSave" disabled>บันทึกหมวดหมู่บ้าน</button>
       <p role="status" id="homeNote"></p>
     </form>
     <ul id="homeList"></ul>
   </dialog>
-  <script src="assets/js/household-item-picker.js?v=1"></script>
-  <script src="assets/js/household-categories.js?v=20261225-map1"></script>
+  <script src="assets/js/household-item-picker.js?v=2"></script>
+  <script src="assets/js/household-categories.js?v=20261225-map2"></script>
   <script src="assets/js/boy-auth-guard.js?v=20261123-auth2"></script>
   <script>
     let pendingSyncRunning = false;

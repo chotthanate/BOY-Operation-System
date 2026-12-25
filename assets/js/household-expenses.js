@@ -319,7 +319,7 @@
   }catch(e){if(definitive(e)){localStorage.removeItem(key('edit:'+edit.id));lockEditFields(false);}status(e.message,'houseEditError');}
   finally{busy=false;$('confirmHouseEdit').disabled=$('closeHouseEdit').disabled=false;totals();}
  }
- const picker=householdItemPicker($('houseItemName'),$('houseItemMain'),$('houseItemSub'));
+ const picker=householdItemPicker($('houseItemName'),$('houseItemMain'),$('houseItemSub'),rpc,$('saveHouseItem'));
  async function addCatalog(event,category){
   event.preventDefault();if(savingCatalog)return;
   const type=category?'Category':'Item',error='house'+type+'Error',dialog=$('house'+type+'Dialog');

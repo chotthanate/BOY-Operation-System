@@ -3,7 +3,7 @@
   const get=id=>document.getElementById(id);
   const dialog=get('homeCategories'), parent=get('homeParent'), name=get('homeName');
   const save=get('homeSave'), note=get('homeNote'), close=get('homeClose');
-  const picker=householdItemPicker(name,get('homeMain'),get('homeSub'));
+  const picker=householdItemPicker(name,get('homeMain'),get('homeSub'),rpc,save);
   let types=[];
   let itemMode=false, categories=[], generation=0, saving=false;
   async function rpc(method,args) {
@@ -46,7 +46,7 @@
     itemMode=get('houseScope').dataset.kind==='item';
     get('homeTitle').textContent=itemMode?'รายการสินค้าและค่าใช้จ่าย · บ้าน':'หมวดหมู่ · บ้าน';
     parent.closest('label').hidden=itemMode;
-    get('homeMapping').hidden=!itemMode;
+    get('homeMapping').hidden=true;
     get('homeLabel').textContent=itemMode?'ชื่อรายการ':'ชื่อประเภทหลัก';
     save.textContent=itemMode?'บันทึกรายการบ้าน':'บันทึกหมวดหมู่บ้าน';
     save.disabled=true;
@@ -61,7 +61,7 @@
       if(seq!==generation) return;
       types=result.categories;
       categories=itemMode?result.items:types;
-      if(itemMode)picker.reset(result);
+      if(itemMode){picker.reset(result);get('homeMapping').hidden=false;}
       render('');
       note.textContent='';
       save.disabled=false;
