@@ -49,7 +49,7 @@
     const box=dialog.querySelector('div');
     try {
       // Keep one authoritative menu in the home page, including staff-specific links.
-      const response=await fetch('index.html?v=20261225-ui2',{signal:AbortSignal.timeout(8000)});
+      const response=await fetch('index.html?v=20261226-h1',{signal:AbortSignal.timeout(8000)});
       if (!response.ok) throw Error();
       const doc=new DOMParser().parseFromString(await response.text(),'text/html');
       const groups=doc.querySelectorAll('.home-menu-list section');
@@ -57,7 +57,7 @@
       box.replaceChildren();
       for(const group of groups){
         const role=window.BOY_AUTH_CONTEXT?.profile?.company_role;
-        const links=[...group.querySelectorAll('a')].filter(item=>!item.dataset.scope||role==='admin'||(role==='manager'&&item.dataset.scope==='manager'));
+        const links=[...group.querySelectorAll('a')].filter(item=>item.hasAttribute('data-online-settings')?(role==='admin'||window.BOY_AUTH_CONTEXT?.localAccess):!item.dataset.scope||role==='admin'||(role==='manager'&&item.dataset.scope==='manager'));
         if(!links.length)continue;
         const title=document.createElement('h3');title.textContent=group.querySelector('h3').textContent;box.append(title);
         for(const item of links){

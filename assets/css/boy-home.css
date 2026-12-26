@@ -165,6 +165,9 @@ a.home-row:hover .home-row-info strong { text-decoration: underline; text-underl
 .home-message a { text-decoration: underline; text-underline-offset: .15em; }
 
 .home-popover {
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
   position: fixed;
   width: min(calc(100% - 24px), 460px);
   max-height: min(82vh, 700px);

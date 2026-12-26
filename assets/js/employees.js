@@ -61,7 +61,7 @@
       const rate = monthly ? Number(p.monthly)/days : Number(p.daily);
       const shift = Number(p.shift) || 10;
       if (historical && !archive) {
-        right.textContent = archive===false?'ประวัติไม่ครบ':'กำลังอ่านประวัติ…';
+        right.append(node('strong','ระบบใหม่: '+full+' วัน · '+hours+' ชม.'),node('small',archive===false?'โหลดวันลาเดิมไม่ได้':'กำลังรวมวันลาเดิม…'));
       } else {
         right.append(node('strong','ลา '+full+' วัน · '+hours+' ชม.'));
         if (old?.leaveDays || old?.leaveHours) info.append(node('small','ประวัติเดิม: '+old.leaveDays+' วัน · '+old.leaveHours+' ชม.'));
@@ -99,38 +99,86 @@
     }
   }
 
-  function show(result, text) {
-    const version = ++request;
-    data = result;
-    notice = text;
-    archive = null;
+  const pendingArchive = new Map();
+  function cache(type,period,value) {
+    const user = window.BOY_AUTH_CONTEXT?.user?.id;
+    if(!user) return;
+    try {
+      const storage = type==='old'?localStorage:sessionStorage;
+      const key = 'BOY_STAFF_V1:'+user+':'+period+':'+type;
+      if(value) storage.setItem(key,JSON.stringify({at:Date.now(),value}));
+      else {
+        const record=JSON.parse(storage.getItem(key));
+        if(record && Date.now()-record.at < (type==='old'?86400000:300000))return record.value;
+      }
+    } catch {}
+  }
+  function readArchive(period) {
+    if(!pendingArchive.has(period)){
+      const [year,m]=period.split('-').map(Number);
+      pendingArchive.set(period,legacy('employeeOverview',{year,month:m}).then(d=>{
+        if(!Array.isArray(d.employees)||!d.employees.length)throw Error();
+        const entries=d.employees.map(({employeeId,leaveDays,leaveHours})=>{
+          if(!employeeId||![leaveDays,leaveHours].every(n=>Number.isFinite(Number(n??0))))throw Error();
+          return [employeeId,{leaveDays:Number(leaveDays||0),leaveHours:Number(leaveHours||0)}];
+        });
+        cache('old',period,entries);
+        return entries;
+      }).finally(()=>pendingArchive.delete(period)));
+    }
+    return pendingArchive.get(period);
+  }
+  function show(result,text,preview=false,force=false) {
+    const period=month.value, version=request;
+    $('cards').inert=preview;
+    data=result;
+    notice=text;
+    const old=cache('old',period);
+    archive=Array.isArray(old)?new Map(old):null;
+    if(!preview)cache('current',period,result);
     const branch = $('branch'), prev = branch.value;
     branch.replaceChildren(new Option('ทุกสาขา',''));
     for (const [code,store] of new Map(data.staff.map(p=>[p.branch,p.store]))) branch.add(new Option(store,code));
     if ([...branch.options].some(o=>o.value===prev)) branch.value = prev;
-    $('add').disabled = !data.staff.length;
+    $('add').disabled = preview || !data.staff.length;
     display();
-    if (month.value<=archiveEnd.slice(0,7) && data.staff.some(p=>p.branch==='TAWANA')) {
-      const [year,m] = month.value.split('-').map(Number);
-      legacy('employeeOverview',{year,month:m}).then(d=>{
-        if(version!==request) return;
-        archive = new Map(d.employees.map(e=>[e.employeeId,e]));
+    if(preview){
+      $('cards').querySelectorAll('button').forEach(b=>b.disabled=true);
+      return;
+    }
+    if((force||!archive)&&period<=archiveEnd.slice(0,7)&&data.staff.some(p=>p.branch==='TAWANA')){
+      readArchive(period).then(entries=>{
+        if(version!==request)return;
+        archive=new Map(entries);
         display();
-      }).catch(()=>{if(version===request){archive=false;display();}});
+      }).catch(()=>{
+        if(version!==request)return;
+        if(archive)notice='ใช้วันลาเดิมที่เก็บไว้ · รีเฟรชไม่สำเร็จ';
+        else archive=false;
+        display();
+      });
     }
   }
-  async function load() {
-    if(busy) return;
-    const version = ++request;
-    data = null;
+  async function load(event) {
+    if(busy)return;
+    const version=++request;
+    data=null;
     $('cards').replaceChildren();
-    $('add').disabled = true;
-    $('status').textContent = 'กำลังโหลด…';
-    if (!month.value) month.value = today().slice(0,7);
+    $('add').disabled=true;
+    $('status').textContent='กำลังโหลด…';
+    if(!month.value)month.value=today().slice(0,7);
+    const saved=cache('current',month.value);
+    if(saved?.staff && saved?.leaves)show(saved,'ข้อมูลในเครื่อง · กำลังอัปเดต',true);
     try {
-      const result = await rpc({date:month.value+'-01'});
-      if(version===request) show(result,'');
-    } catch(e) { if(version===request) $('status').textContent=message(e); }
+      const result=await rpc({date:month.value+'-01'});
+      if(version===request)show(result,'',false,event?.target===$('reload'));
+    } catch(e) {
+      if(version===request){
+        data=null;
+        $('cards').replaceChildren();
+        $('status').textContent=message(e);
+      }
+    }
   }
   function openLeave(person) {
     if(busy || !data) return;
@@ -154,6 +202,7 @@
   }
   async function change(payload,people=[]) {
     if(busy) return;
+    ++request;
     busy=true;
     const form = dialog.querySelector('form');
     form.inert = month.disabled = $('reload').disabled = true;

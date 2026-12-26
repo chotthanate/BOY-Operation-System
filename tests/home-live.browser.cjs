@@ -180,6 +180,12 @@ async function assertNoOverflow(page) {
     const moreFromWork = await setup(browser, { hash: '#more' });
     const more = moreFromWork.page.getByRole('dialog', { name: 'เพิ่มเติม', exact: true });
     await more.getByRole('link', { name: 'รอเบิกค่าใช้จ่าย' }).waitFor();
+    await moreFromWork.page.evaluate(()=>BOY_BRANCHES.filterMenu(document,{localAccess:true}));
+    const products=more.locator('[data-online-settings]');
+    await products.scrollIntoViewIfNeeded();
+    assert.equal(await products.isVisible(),true);
+    assert.match(await products.getAttribute('href'),/entity=items&online=1/);
+    assert.equal(await more.evaluate(el=>getComputedStyle(el).overflowY),'auto');
     await more.getByRole('button', { name: 'ปิดเมนูเพิ่มเติม' }).click();
     await moreFromWork.page.waitForURL('**/index.html');
     await moreFromWork.context.close();

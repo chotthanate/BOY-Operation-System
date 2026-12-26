@@ -86,7 +86,7 @@ body.boy-work-nav-mounted {
 
 html:has(dialog[open]),body:has(dialog[open]){overflow:hidden;overscroll-behavior:none}
 body dialog[open]{overscroll-behavior:contain;max-width:min(94vw,100%);max-height:92dvh}
-#workMore{box-sizing:border-box;width:min(430px,96vw);border:1px solid #dce7df;padding:0 16px 16px;border-radius:20px;color:#19362d;background:white;overflow:auto;font:16px/1.5 system-ui,sans-serif}
+#workMore{max-height:84dvh;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;width:min(430px,96vw);border:1px solid #dce7df;padding:0 16px 16px;border-radius:20px;color:#19362d;background:white;overflow:auto;font:16px/1.5 system-ui,sans-serif}
 #workMore::backdrop{background:#12392f77}
 #workMore form{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:white;padding:8px 0;font-size:20px}
 #workMore form button{width:44px;height:44px;background:#eef6f3;color:#0a6c55;border:0;border-radius:50%;font-size:23px}

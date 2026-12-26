@@ -42,6 +42,8 @@ async function setup(browser,branch,width,seed={},authorized=true,search='',now=
     if(p.note)line.edit.note=p.note;if(p.supplier_name)line.supplier=p.supplier_name;
     return{data:{status:'success'}};}
    if(name==='create_expense_category'){const created={id:'created-sub',name:p.name,parent_id:p.parent_id,category_type:'item'};cat.categories.push(created);return{data:{...created,categories:cat.categories}};}
+   if(name==='get_household_workspace')return{data:{entries:window.__houseRows||[]}};
+   if(name==='operations_view')return{data:(window.__historyCodes||[branch]).map(code=>({code,can_enter_expenses:true}))};
    if(name==='get_finance_entry_workspace'){
     const dates=Object.keys(window.__drafts).filter(d=>window.__drafts[d].data.lines?.some(x=>x.description||x.quantity||x.line_total)).reverse();
     const active=window.__drafts[args.target_date||dates[0]]||{revision:0,data:{}};
@@ -234,6 +236,21 @@ async function fill(page,index=0){
   assert.equal(await page.locator('#historyMonth').inputValue(),'2027-01');
   await page.getByRole('button',{name:'ดูรายวัน'}).last().click();
   assert.equal(await page.locator('#historyDate').inputValue(),'2027-01-02');
+  await page.evaluate(()=>{
+   window.__historyCodes=['TAWANA','GRILL'];
+   window.__houseRows=[{description:'ไข่บ้าน',amount:1350,expense_date:'2027-01-02'}];
+  });
+  await page.click('#historyByMonth');
+  await page.selectOption('#historyBranch','');
+  await page.getByText('ไข่บ้าน').waitFor();
+  await page.fill('#historySearch','1,350');
+  assert.equal(await page.locator('#dayEntries li').count(),1);
+  await page.fill('#historySearch','รายการรายเดือน');
+  assert.equal(await page.locator('#dayEntries li').count(),2);
+  await page.selectOption('#historyBranch','GRILL');
+  assert.equal(await page.locator('#dayEntries li').count(),1);
+  assert.match(await page.locator('#dayEntries').textContent(),/ร้านเนื้อย่าง/);
+  assert.equal(await page.locator('#branchMenu').isVisible(),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(errors,[]);await page.close();
  }

@@ -12,13 +12,14 @@ const engine=require('playwright')[process.env.BROWSER_ENGINE||'webkit'];
   await page.route('**/*',r=>{
    const file=new URL(r.request().url()).pathname.slice(1);
    if(file.endsWith('boy-auth-guard.js'))return r.fulfill({contentType:'application/javascript',body:`
+    window.BOY_AUTH_CONTEXT={user:{id:'fixture'},profile:{company_role:'admin'}};
     window.BOY_AUTH_SCREEN.ready();document.querySelector('#boyAuthPendingStyle')?.remove();
     const staff=['GRILL','BURGER','NEW'].map((branch,i)=>({branch,store:branch,id:String(i),name:'สมชาย',daily:400}));
     let leaves=[];
     window.BOY_AUTH_CLIENT={schema:()=>({rpc:async(name,{payload:p})=>{
      if(p.action==='save')leaves=p.items.map(v=>({...v,employee:v.id,date:p.date,store:v.branch}));
      if(p.action==='cancel')leaves=leaves.filter(v=>v.employee!==p.employee);
-     return {data:{staff,leaves}};
+     return {data:{staff:p.date==='2025-02-01'?[{branch:'TAWANA',store:'TW',name:'ทดสอบ',id:'TW1'}]:staff,leaves}};
     }})};
     dispatchEvent(new Event('boy-auth-ready'));
    `});
@@ -50,6 +51,23 @@ const engine=require('playwright')[process.env.BROWSER_ENGINE||'webkit'];
   await page.click('[data-work-section=more]');
   await page.locator('#workMore a').first().waitFor();
   assert.equal(await page.locator('#workMore a[target=_blank], #workMore a[href*="tawana.html"]').count(),0);
+  await page.locator('#workMore form button').click();
+  await page.evaluate(()=>{
+   const original=window.fetch;
+   window.readCount=0;
+   window.fetch=(url,...rest)=>{
+    if(String(url).includes('script.google.com')){
+     window.readCount++;
+     return Promise.resolve(Response.json({status:'success',employees:[{employeeId:'TW1',leaveDays:2,leaveHours:3}]}));
+    }
+    return original(url,...rest);
+   };
+  });
+  for(const period of ['2025-02','2027-01','2025-02']){
+   await page.evaluate(value=>{const el=document.querySelector('#month');el.value=value;el.dispatchEvent(new Event('change'));},period);
+   if(period==='2025-02')await page.getByText('ลา 2 วัน · 3 ชม.',{exact:true}).waitFor();
+  }
+  assert.equal(await page.evaluate(()=>readCount),1);
   assert.deepEqual(errors,[]);
   console.log('PASS mobile navigation, multi-branch leave, hourly, cancellation');
  }finally{await browser.close();}

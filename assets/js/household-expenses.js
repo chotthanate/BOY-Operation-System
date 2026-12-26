@@ -410,7 +410,8 @@
   }};
   let observed=today();
   setInterval(check,12000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);
-  selectDay(initial);
+  const requested=new URLSearchParams(location.search).get('date');
+  selectDay(validDate(requested)?requested:initial);
  }
  if(window.BOY_AUTH_CONTEXT)init();else window.addEventListener('boy-auth-ready',init,{once:true});
 })();

@@ -710,6 +710,7 @@
  let historyMode='day',historyRequest=0;
  function historyUrl(){
   const url=new URL(location.href);url.searchParams.set('view','history');
+  if(filter.value)url.searchParams.set('filter',filter.value);else url.searchParams.delete('filter');
   if(historyMode==='month'){url.searchParams.set('month',$('#historyMonth').value);url.searchParams.delete('date');}
   else{url.searchParams.set('date',$('#historyDate').value);url.searchParams.delete('month');}
   history.replaceState(null,'',url);
@@ -733,6 +734,7 @@
  }
  function view(name){
   $('#entryView').hidden=name!=='entry';$('#historyView').hidden=name!=='history';document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view===name));
+  $('#branchMenu').hidden=name==='history';
   if(name==='history')loadDay();else{
    historyRequest++;
    const url=new URL(location.href);url.searchParams.set('view',name);url.searchParams.delete('date');url.searchParams.delete('month');history.replaceState(null,'',url);
@@ -742,6 +744,7 @@
  }
  async function addExpenseForDay(){
   const date=$('#historyDate').value;
+  if(filter.value&&filter.value!==branch.code)return historyTarget(filter.value,date,false);
   view('entry');await switchExpenseDay(date);$('#entryDate').scrollIntoView({block:'center'});
  }
  function editDayIncome(date,result){
@@ -848,7 +851,7 @@
  function dayBill(bill,correctionContext=null){
   const article=node('article',{class:'day-bill '+(bill.status==='confirmed'?'':'voided')});article.append(node('header',{},[node('strong',{text:money(bill.total_amount)+' บาท'}),node('span',{text:[bill.status==='confirmed'?'บันทึกแล้ว':'ยกเลิก',bill.accounting_class==='capital'?'เงินลงทุน':'',bill.receiving_status==='pending'?'รอรับสินค้า':bill.receiving_status==='received'?'รับแล้ว':'',paymentLabel(bill.payment_method)].filter(Boolean).join(' · ')})]));
   const ol=node('ol');(bill.lines||[]).forEach(x=>ol.append(node('li',{},[node('div',{class:'day-line'},[node('strong',{text:x.description}),node('b',{text:money(x.amount)})]),node('small',{text:[Number(x.quantity)?x.quantity+' '+(x.unit||''):'',x.supplier,x.edit?.note].filter(Boolean).join(' · ')}),
-   correctionContext&&bill.status==='confirmed'&&x.id?button('แก้ไขรายการ','entry-secondary',()=>openCorrection(bill,x,correctionContext.date,correctionContext.reload)):null])));
+   correctionContext&&bill.status==='confirmed'&&x.id?button('แก้ไขรายการ','entry-secondary',()=>openCorrection(correctionContext.original||bill,x,correctionContext.date,correctionContext.reload)):null])));
   article.append(ol);return article;
  }
  let postingRequest=0;
@@ -876,42 +879,117 @@
    list.append(button('โหลดใหม่','entry-secondary',()=>loadPostingDay(true)));
   }
  }
- async function loadDay(){
-  const request=++historyRequest,mode=historyMode,date=$(mode==='month'?'#historyMonth':'#historyDate').value;
-  $('#dayEntries').textContent='กำลังโหลด…';historyUrl();$('#daySummary').replaceChildren();
-  if(!date){$('#dayEntries').textContent=mode==='month'?'เลือกเดือนที่ต้องการดู':'เลือกวันที่ต้องการดู';return;}
-  try{
-   if(mode==='month'){
-    const result=await rpc('get_branch_expense_month',{branch_code:branch.code,target_month:date+'-01'});
-    if(request!==historyRequest)return;
-    $('#daySummary').replaceChildren(node('div',{class:'day-totals'},[
-     node('span',{text:'รายจ่าย '+money(result.expenses)+' บาท'}),Number(result.investment)?node('span',{text:'เงินลงทุน '+money(result.investment)+' บาท'}):null,
-     node('span',{text:result.line_count+' รายการ'})
-    ]));
-    const title=new Intl.DateTimeFormat('th-TH',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'});
-    $('#dayEntries').replaceChildren(...result.days.map(d=>{
-     const link=button('ดูรายวัน','entry-secondary',()=>{$('#historyDate').value=d.date;setHistoryMode('day');});
-     return node('section',{class:'history-day-group'},[node('header',{},[
-      node('strong',{text:title.format(new Date(d.date+'T12:00:00Z'))}),link
-     ]),...d.bills.map(bill=>dayBill(bill))]);
-    }));
-    if(!result.days.length)$('#dayEntries').textContent='ยังไม่มีรายจ่ายในเดือนที่เลือก';
-    return;
+ const filter=$('#historyBranch'), search=$('#historySearch');
+ let historySnapshot=null;
+ function historyTarget(code,date,edit){
+  if(!beforeNavigate())return;
+  if(code==='HOUSEHOLD')location.assign('household-expenses.html?date='+date);
+  else location.assign('expenses.html?'+new URLSearchParams({branch:code,date,...(edit?{view:'history',filter:code}:{})}));
+ }
+ async function branchHistory(store,date,monthly){
+  const code=store.code;
+  if(code==='HOUSEHOLD'){
+   const data=await rpc('get_household_workspace',{target_date:date,monthly});
+   const days=new Map();
+   for(const row of data.entries){
+    if(!days.has(row.expense_date))days.set(row.expense_date,[]);
+    days.get(row.expense_date).push({total_amount:row.amount,status:'confirmed',payment_method:row.payment_method,
+     lines:[{...row,unit:row.unit_name,supplier:row.supplier_name}]});
    }
-   const result=await day(date,true);if(request!==historyRequest)return;
-   const valid=result.expenses.filter(x=>x.status==='confirmed'),income=result.income?Number(result.income.cash)+Number(result.income.transfer)+Number(result.income.government)+Number(result.income.other):Number(result.pos_income||0);
-   $('#daySummary').replaceChildren(node('div',{class:'day-totals'},[node('span',{text:'รายรับ '+money(income)}),node('span',{text:'รายจ่าย '+money(valid.reduce((n,x)=>n+Number(x.total_amount),0))}),node('span',{text:valid.reduce((n,x)=>n+(x.lines||[]).length,0)+' รายการ'})]));
+   return [...days].map(([date,bills])=>({date,bills,store}));
+  }
+  if(monthly){
+   const result=await rpc('get_branch_expense_month',{branch_code:code,target_month:date});
+   return result.days.map(d=>({...d,store}));
+  }
+  const result=code===branch.code?await day(date,true):await rpc('get_branch_finance_day',{branch_code:code,target_date:date});
+  return [{date,bills:result.expenses,store,result}];
+ }
+ function renderHistory(){
+  if(!historySnapshot)return;
+  const {groups,failed,warning}=historySnapshot;
+  const selected=filter.value,term=search.value.trim().toLowerCase(),amount=Number(term.replaceAll(',',''));
+  const matches=v=>v!=null&&Number.isFinite(amount)&&Math.round(Number(v)*100)===Math.round(amount*100);
+  const list=$('#dayEntries'),summary=$('#daySummary');
+  $('#historyWarning').textContent=[warning,failed.length?'ยอดยังไม่ครบ · โหลดไม่ได้: '+failed.join(', ')+' กรุณาโหลดใหม่':''].filter(Boolean).join(' · ');
+  $('#addDayExpense').disabled=false;
+  const storeName=filter.selectedOptions[0]?.textContent;
+  $('#addDayExpense').textContent='＋ เพิ่มรายจ่าย · '+(selected?storeName:branch.name);
+  list.replaceChildren();summary.replaceChildren();
+  const visible=groups.filter(d=>!selected||d.store.code===selected);
+  let total=0,capital=0,count=0;
+  for(const {date,bills,store,result} of visible){
+   const current=store.code===branch.code;
+   const context=current&&result?.can_correct_expenses?{date,reload:loadDay}:null;
+   const section=node('section',{class:'history-day-group'});
+   const open=button('ดูรายวัน','entry-secondary',()=>{
+    if(!current)return historyTarget(store.code,date,true);
+    filter.value=store.code;search.value='';$('#historyDate').value=date;setHistoryMode('day');
+   });
+   const heading=new Date(date+'T12:00:00Z').toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'});
+   section.append(node('header',{},[node('strong',{text:store.name+' · '+heading}),!current||!result?open:null]));
+   for(const bill of bills){
+    const lines=(bill.lines||[]).filter(x=>!term||String(x.description).toLowerCase().includes(term)||
+     matches(x.amount)||matches(x.unit_price)||(Number(x.quantity)>0&&matches(x.amount/x.quantity)));
+    if(!lines.length)continue;
+    const subtotal=lines.reduce((n,x)=>n+Math.round(Number(x.amount)*100),0);
+    if(bill.status==='confirmed'){
+     count+=lines.length;
+     if(bill.accounting_class==='capital')capital+=subtotal;else total+=subtotal;
+    }
+    section.append(dayBill({...bill,lines,total_amount:subtotal/100},context?{...context,original:bill}:null));
+   }
+   if(section.childElementCount>1)list.append(section);
+  }
+  if(!list.children.length)list.textContent=failed.length?'ไม่มีผลจากข้อมูลที่โหลดได้':term?'ไม่พบรายการที่ค้นหา':'ยังไม่มีรายจ่ายในช่วงที่เลือก';
+  if(!visible.length&&failed.length)return;
+  summary.append(node('div',{class:'day-totals'},[
+   node('span',{text:(term?'ยอดที่ค้นพบ ':'รายจ่าย ')+money(total/100)+' บาท'}),
+   capital?node('span',{text:'เงินลงทุน '+money(capital/100)+' บาท'}):null,node('span',{text:count+' รายการ'})
+  ]));
+  const row=visible.find(g=>g.store.code===branch.code&&g.result);
+  if(row&&!term&&(selected||filter.options.length<=2||filter.options.length===3&&filter.options[2].value==='HOUSEHOLD'))showHistoryIncome(row.result,row.date);
+ }
+ function showHistoryIncome(result,date){
+   const income=result.income?Number(result.income.cash)+Number(result.income.transfer)+Number(result.income.government)+Number(result.income.other):Number(result.pos_income||0);
+   $('#daySummary .day-totals').prepend(node('span',{text:'รายรับ '+branch.name+' '+money(income)}));
    if(result.revenue_mode==='manual'&&result.can_record_income!==false)$('#daySummary').append(button(result.income?'แก้ไขรายรับ':'เพิ่มรายรับ','entry-secondary',()=>editDayIncome(date,result)));
    const other=otherIncomeRows(result.income?.other_entries,result.income?.other);
    if(other.length)$('#daySummary').append(node('div',{class:'other-income day-other-income'},[
     node('strong',{text:'รายรับอื่น · '+money(result.income.other)+' บาท'}),
     node('ul',{},other.map(x=>node('li',{},[node('span',{text:x.note||'ไม่มีหมายเหตุ'}),node('span',{text:money(x.amount)+' บาท'})])))
    ]));
-   const context=result.can_correct_expenses?{date,reload:loadDay}:null;
-   $('#dayEntries').replaceChildren(...result.expenses.map(bill=>dayBill(bill,context)));
-   if(!result.expenses.length)$('#dayEntries').textContent='ยังไม่มีรายจ่ายในวันที่เลือก';
-  }catch(e){if(request===historyRequest)$('#dayEntries').textContent='โหลดไม่สำเร็จ · '+e.message;}
  }
+ async function loadDay(){
+  const request=++historyRequest,monthly=historyMode==='month',input=$(monthly?'#historyMonth':'#historyDate').value;
+  $('#addDayExpense').disabled=true;
+  historySnapshot=null;historyUrl();$('#daySummary').replaceChildren();$('#historyWarning').textContent='';
+  $('#dayEntries').textContent=input?'กำลังโหลด…':'เลือกช่วงเวลา';
+  if(!input)return;
+  let stores=[branch],warning='';
+  try{
+   const rows=await rpc('operations_view',{payload:{mode:'branches'}});
+   if(request!==historyRequest)return;
+   stores=window.BOY_BRANCHES.merge(rows).filter(b=>b.can_enter_expenses);
+   if(!stores.some(b=>b.code===branch.code))stores.unshift(branch);
+   const auth=window.BOY_AUTH_CONTEXT;
+   if(['admin','manager'].includes(auth?.profile?.company_role)||auth?.localAccess)
+    stores.push({code:'HOUSEHOLD',name:'ค่าใช้จ่ายบ้าน'});
+  }catch{warning='โหลดรายชื่อสาขาไม่ได้ · แสดงเฉพาะ'+branch.name;}
+  if(request!==historyRequest)return;
+  const chosen=filter.options.length===1?query.get('filter'):filter.value;
+  filter.replaceChildren(new Option('ทุกสาขา',''),...stores.map(s=>new Option(s.name,s.code)));
+  if(stores.some(s=>s.code===chosen))filter.value=chosen;
+  historyUrl();
+  const results=await Promise.allSettled(stores.map(s=>branchHistory(s,monthly?input+'-01':input,monthly)));
+  if(request!==historyRequest)return;
+  const groups=[],failed=[];
+  results.forEach((r,i)=>{if(r.status==='fulfilled')groups.push(...r.value);else failed.push(stores[i].name);});
+  if(groups.some(g=>g.store.code!==branch.code))groups.sort((a,b)=>b.date.localeCompare(a.date));
+  historySnapshot={groups,failed,warning};renderHistory();
+ }
+ filter.onchange=()=>{historyUrl();renderHistory();};
+ search.oninput=renderHistory;
  function mountBranchMenu(){
   const auth=window.BOY_AUTH_CONTEXT;
   const pinHouseholdLink=auth?.localAccess===true&&!!auth.user?.id&&

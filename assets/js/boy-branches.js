@@ -28,6 +28,7 @@
     for(const link of root.querySelectorAll('.home-menu-list [data-scope]')){
       link.hidden=role!=='admin'&&!(role==='manager'&&link.dataset.scope==='manager');
     }
+    for(const link of root.querySelectorAll('[data-online-settings]'))link.hidden=role!=='admin'&&!context?.localAccess;
     for(const section of root.querySelectorAll('.home-menu-list section')){
       section.hidden=!section.querySelector('a:not([hidden])');
     }
